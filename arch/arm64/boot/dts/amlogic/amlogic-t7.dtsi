@@ -10,6 +10,9 @@
 #include <dt-bindings/clock/amlogic,t7-scmi.h>
 #include <dt-bindings/clock/amlogic,t7-pll-clkc.h>
 #include <dt-bindings/clock/amlogic,t7-peripherals-clkc.h>
+#include <dt-bindings/clock/axg-audio-clkc.h>
+#include <dt-bindings/reset/amlogic,meson-axg-audio-arb.h>
+#include <dt-bindings/reset/amlogic,meson-g12a-audio-reset.h>
 #include <dt-bindings/thermal/thermal.h>
 
 / {
@@ -474,6 +477,23 @@
 						function = "i2c0_ao";
 						bias-disable;
 						drive-strength-microamp = <3000>;
+					};
+				};
+
+				pdm_dclk_pins: pdm-dclk {
+					mux {
+						groups = "pdm_dclk";
+						function = "pdm";
+						bias-disable;
+						drive-strength-microamp = <500>;
+					};
+				};
+
+				pdm_din3_pins: pdm-din3 {
+					mux {
+						groups = "pdm_din3";
+						function = "pdm";
+						bias-disable;
 					};
 				};
 
@@ -1035,6 +1055,131 @@
 				power-domains = <&pwrc PWRC_T7_DOS_HEVC_ID>;
 				#thermal-sensor-cells = <0>;
 				amlogic,secure-monitor = <&sm 5>;
+			};
+
+			audio: bus@330000 {
+				compatible = "simple-bus";
+				reg = <0x0 0x330000 0x0 0x1000>;
+				#address-cells = <2>;
+				#size-cells = <2>;
+				ranges = <0x0 0x0 0x0 0x330000 0x0 0x1000>;
+
+				clkc_audio: clock-controller@0 {
+					compatible = "amlogic,t7-audio-clkc";
+					reg = <0x0 0x0 0x0 0xd8>;
+					#clock-cells = <1>;
+					#reset-cells = <1>;
+					clocks = <&clkc_periphs CLKID_SYS_AUDIO>,
+						 <&mpll CLKID_MPLL0>,
+						 <&mpll CLKID_MPLL1>,
+						 <&mpll CLKID_MPLL2>,
+						 <&mpll CLKID_MPLL3>,
+						 <&hifi CLKID_HIFI_PLL>,
+						 <&scmi_clk CLKID_FCLK_DIV3>,
+						 <&scmi_clk CLKID_FCLK_DIV4>,
+						 <&scmi_clk CLKID_FCLK_DIV5>;
+					clock-names = "pclk",
+						      "mst_in0",
+						      "mst_in1",
+						      "mst_in2",
+						      "mst_in3",
+						      "mst_in4",
+						      "mst_in5",
+						      "mst_in6",
+						      "mst_in7";
+					resets = <&reset RESET_AUDIO>;
+					power-domains = <&pwrc PWRC_T7_AUDIO_ID>;
+					status = "disabled";
+				};
+
+				toddr_a: audio-controller@100 {
+					compatible = "amlogic,t7-toddr",
+						     "amlogic,axg-toddr";
+					reg = <0x0 0x100 0x0 0x2c>;
+					#sound-dai-cells = <0>;
+					sound-name-prefix = "TODDR_A";
+					interrupts = <GIC_SPI 32 IRQ_TYPE_EDGE_RISING>;
+					clocks = <&clkc_audio AUD_CLKID_TODDR_A>;
+					resets = <&arb AXG_ARB_TODDR_A>,
+						 <&clkc_audio AUD_RESET_TODDR_A>;
+					reset-names = "arb", "rst";
+					amlogic,fifo-depth = <8192>;
+					power-domains = <&pwrc PWRC_T7_AUDIO_ID>;
+					status = "disabled";
+				};
+
+				toddr_b: audio-controller@140 {
+					compatible = "amlogic,t7-toddr",
+						     "amlogic,axg-toddr";
+					reg = <0x0 0x140 0x0 0x2c>;
+					#sound-dai-cells = <0>;
+					sound-name-prefix = "TODDR_B";
+					interrupts = <GIC_SPI 33 IRQ_TYPE_EDGE_RISING>;
+					clocks = <&clkc_audio AUD_CLKID_TODDR_B>;
+					resets = <&arb AXG_ARB_TODDR_B>,
+						 <&clkc_audio AUD_RESET_TODDR_B>;
+					reset-names = "arb", "rst";
+					amlogic,fifo-depth = <256>;
+					power-domains = <&pwrc PWRC_T7_AUDIO_ID>;
+					status = "disabled";
+				};
+
+				toddr_c: audio-controller@180 {
+					compatible = "amlogic,t7-toddr",
+						     "amlogic,axg-toddr";
+					reg = <0x0 0x180 0x0 0x2c>;
+					#sound-dai-cells = <0>;
+					sound-name-prefix = "TODDR_C";
+					interrupts = <GIC_SPI 34 IRQ_TYPE_EDGE_RISING>;
+					clocks = <&clkc_audio AUD_CLKID_TODDR_C>;
+					resets = <&arb AXG_ARB_TODDR_C>,
+						 <&clkc_audio AUD_RESET_TODDR_C>;
+					reset-names = "arb", "rst";
+					amlogic,fifo-depth = <256>;
+					power-domains = <&pwrc PWRC_T7_AUDIO_ID>;
+					status = "disabled";
+				};
+
+				arb: reset-controller@280 {
+					compatible = "amlogic,t7-audio-arb",
+						     "amlogic,meson-sm1-audio-arb";
+					reg = <0x0 0x280 0x0 0x4>;
+					#reset-cells = <1>;
+					clocks = <&clkc_audio AUD_CLKID_DDR_ARB>;
+					power-domains = <&pwrc PWRC_T7_AUDIO_ID>;
+					status = "disabled";
+				};
+
+				toddr_d: audio-controller@840 {
+					compatible = "amlogic,t7-toddr",
+						     "amlogic,axg-toddr";
+					reg = <0x0 0x840 0x0 0x2c>;
+					#sound-dai-cells = <0>;
+					sound-name-prefix = "TODDR_D";
+					interrupts = <GIC_SPI 45 IRQ_TYPE_EDGE_RISING>;
+					clocks = <&clkc_audio AUD_CLKID_TODDR_D>;
+					resets = <&arb AXG_ARB_TODDR_D>,
+						 <&clkc_audio AUD_RESET_TODDR_D>;
+					reset-names = "arb", "rst";
+					amlogic,fifo-depth = <256>;
+					power-domains = <&pwrc PWRC_T7_AUDIO_ID>;
+					status = "disabled";
+				};
+			};
+
+			pdm: audio-controller@331000 {
+				compatible = "amlogic,t7-pdm",
+					     "amlogic,axg-pdm";
+				reg = <0x0 0x331000 0x0 0x34>;
+				#sound-dai-cells = <0>;
+				sound-name-prefix = "PDM";
+				clocks = <&clkc_audio AUD_CLKID_PDM>,
+					 <&clkc_audio AUD_CLKID_PDM_DCLK>,
+					 <&clkc_audio AUD_CLKID_PDM_SYSCLK>;
+				clock-names = "pclk", "dclk", "sysclk";
+				resets = <&clkc_audio AUD_RESET_PDM>;
+				power-domains = <&pwrc PWRC_T7_AUDIO_ID>;
+				status = "disabled";
 			};
 		};
 	};
