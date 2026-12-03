@@ -44,6 +44,15 @@ properties:
   resets:
     maxItems: 1
 
+  amlogic,pdm-lane-mask:
+    $ref: /schemas/types.yaml#/definitions/uint32
+    description:
+      Bitmask of the wired PDM_DIN0..PDM_DIN3 data lanes. Each lane
+      carries up to 2 channels.
+    minimum: 1
+    maximum: 15
+    default: 15
+
 required:
   - compatible
   - reg
