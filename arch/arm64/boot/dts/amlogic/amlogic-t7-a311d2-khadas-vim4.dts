@@ -54,6 +54,15 @@
 		regulator-always-on;
 	};
 
+	dmics: audio-codec {
+		compatible = "dmic-codec";
+		#sound-dai-cells = <0>;
+		num-channels = <2>;
+		vref-supply = <&vddao_1v8>;
+		wakeup-delay-ms = <20>;
+		sound-name-prefix = "MIC";
+	};
+
 	pwm-leds {
 		compatible = "pwm-leds";
 
@@ -81,6 +90,33 @@
 		power-off-delay-us = <200000>;
 		clocks = <&wifi32k>;
 		clock-names = "ext_clock";
+	};
+
+	sound {
+		compatible = "amlogic,axg-sound-card";
+		model = "KHADAS-VIM4";
+		audio-routing = "TODDR_A IN 4", "PDM Capture";
+		clocks = <&mpll CLKID_MPLL2>,
+			 <&mpll CLKID_MPLL0>,
+			 <&mpll CLKID_MPLL1>;
+		assigned-clocks = <&mpll CLKID_MPLL2>,
+				  <&mpll CLKID_MPLL0>,
+				  <&mpll CLKID_MPLL1>;
+		assigned-clock-rates = <294912000>,
+				       <270950400>,
+				       <393216000>;
+
+		dai-link-0 {
+			sound-dai = <&toddr_a>;
+		};
+
+		dai-link-1 {
+			sound-dai = <&pdm>;
+
+			codec {
+				sound-dai = <&dmics>;
+			};
+		};
 	};
 
 	vcc5v: regulator-vcc-5v {
@@ -347,6 +383,14 @@
 	};
 };
 
+&arb {
+	status = "okay";
+};
+
+&clkc_audio {
+	status = "okay";
+};
+
 &i2c_m_ao_a {
 	status = "okay";
 	pinctrl-0 = <&i2c0_ao_d_pins>;
@@ -375,6 +419,13 @@
 			cooling-device = <&khadas_mcu 1 5>;
 		};
 	};
+};
+
+&pdm {
+	pinctrl-0 = <&pdm_dclk_pins>, <&pdm_din3_pins>;
+	pinctrl-names = "default";
+	amlogic,pdm-lane-mask = <0x8>;
+	status = "okay";
 };
 
 &pwm_ab {
@@ -490,6 +541,10 @@
 
 	vmmc-supply = <&vddio_3v3>;
 	vqmmc-supply = <&vddio_1v8>;
+};
+
+&toddr_a {
+	status = "okay";
 };
 
 &uart_a {
