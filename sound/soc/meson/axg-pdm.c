@@ -58,6 +58,8 @@
 #define PDM_CLKG_CTRL			0x2c
 #define PDM_STS				0x30
 
+#define PDM_MAX_LANES			4
+
 struct axg_pdm_lpf {
 	unsigned int ds;
 	unsigned int round_mode;
@@ -94,6 +96,7 @@ struct axg_pdm {
 	struct clk *dclk;
 	struct clk *sysclk;
 	struct clk *pclk;
+	u32 lane_mask;
 };
 
 static void axg_pdm_enable(struct regmap *map)
@@ -206,7 +209,15 @@ static int axg_pdm_set_sample_pointer(struct axg_pdm *priv)
 static void axg_pdm_set_channel_mask(struct axg_pdm *priv,
 				     unsigned int channels)
 {
-	unsigned int mask = GENMASK(channels - 1, 0);
+	unsigned int mask = 0;
+	int lane;
+
+	for (lane = 0; lane < PDM_MAX_LANES && channels; lane++) {
+		if (!(priv->lane_mask & BIT(lane)))
+			continue;
+		mask |= (channels > 1 ? 3 : 1) << (2 * lane);
+		channels -= min(channels, 2U);
+	}
 
 	/* Put all channel in reset */
 	regmap_update_bits(priv->map, PDM_CTRL,
@@ -586,6 +597,7 @@ MODULE_DEVICE_TABLE(of, axg_pdm_of_match);
 static int axg_pdm_probe(struct platform_device *pdev)
 {
 	struct device *dev = &pdev->dev;
+	struct snd_soc_dai_driver *dai_drv;
 	struct axg_pdm *priv;
 	void __iomem *regs;
 
@@ -599,6 +611,10 @@ static int axg_pdm_probe(struct platform_device *pdev)
 		dev_err(dev, "failed to match device\n");
 		return -ENODEV;
 	}
+
+	priv->lane_mask = GENMASK(PDM_MAX_LANES - 1, 0);
+	of_property_read_u32(dev->of_node, "amlogic,pdm-lane-mask",
+			     &priv->lane_mask);
 
 	regs = devm_platform_ioremap_resource(pdev, 0);
 	if (IS_ERR(regs))
@@ -623,8 +639,13 @@ static int axg_pdm_probe(struct platform_device *pdev)
 	if (IS_ERR(priv->sysclk))
 		return dev_err_probe(dev, PTR_ERR(priv->sysclk), "failed to get sysclk\n");
 
+	dai_drv = devm_kmemdup(dev, &axg_pdm_dai_drv, sizeof(*dai_drv), GFP_KERNEL);
+	if (!dai_drv)
+		return -ENOMEM;
+	dai_drv->capture.channels_max = 2 * hweight32(priv->lane_mask);
+
 	return devm_snd_soc_register_component(dev, &axg_pdm_component_drv,
-					       &axg_pdm_dai_drv, 1);
+					       dai_drv, 1);
 }
 
 static struct platform_driver axg_pdm_pdrv = {
