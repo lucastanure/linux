@@ -1599,6 +1599,28 @@ static const struct audioclk_data sm1_audioclk_data = {
 	.max_register = AUDIO_EARCRX_DMAC_CLK_CTRL,
 };
 
+static const unsigned int t7_audio_drop_ids[] = {
+	AUD_CLKID_TDM_MCLK_PAD0, AUD_CLKID_TDM_MCLK_PAD1,
+	AUD_CLKID_TDM_LRCLK_PAD0, AUD_CLKID_TDM_LRCLK_PAD1,
+	AUD_CLKID_TDM_LRCLK_PAD2, AUD_CLKID_TDM_SCLK_PAD0,
+	AUD_CLKID_TDM_SCLK_PAD1, AUD_CLKID_TDM_SCLK_PAD2,
+	AUD_CLKID_TORAM, AUD_CLKID_CLK81_EN,
+	AUD_CLKID_SYSCLK_A_DIV, AUD_CLKID_SYSCLK_A_EN,
+	AUD_CLKID_SYSCLK_B_DIV, AUD_CLKID_SYSCLK_B_EN,
+};
+
+static const struct audioclk_data t7_audioclk_data = {
+	.hw_clks = {
+		.hws = sm1_audio_hw_clks,
+		.num = ARRAY_SIZE(sm1_audio_hw_clks),
+	},
+	.rst_drvname = "rst-sm1",
+	.max_register = AUDIO_EARCRX_DMAC_CLK_CTRL,
+	.drop_ids = t7_audio_drop_ids,
+	.num_drop_ids = ARRAY_SIZE(t7_audio_drop_ids),
+	.top = &axg_aud_top,
+};
+
 static const struct of_device_id clkc_match_table[] = {
 	{
 		.compatible = "amlogic,axg-audio-clkc",
@@ -1612,6 +1634,9 @@ static const struct of_device_id clkc_match_table[] = {
 	}, {
 		.compatible = "amlogic,sm1-audio-clkc",
 		.data = &sm1_audioclk_data
+	}, {
+		.compatible = "amlogic,t7-audio-clkc",
+		.data = &t7_audioclk_data
 	}, {}
 };
 MODULE_DEVICE_TABLE(of, clkc_match_table);
