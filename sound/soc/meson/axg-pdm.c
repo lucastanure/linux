@@ -621,7 +621,7 @@ static int axg_pdm_probe(struct platform_device *pdev)
 
 	priv->sysclk = devm_clk_get(dev, "sysclk");
 	if (IS_ERR(priv->sysclk))
-		return dev_err_probe(dev, PTR_ERR(priv->sysclk), "failed to get dclk\n");
+		return dev_err_probe(dev, PTR_ERR(priv->sysclk), "failed to get sysclk\n");
 
 	return devm_snd_soc_register_component(dev, &axg_pdm_component_drv,
 					       &axg_pdm_dai_drv, 1);
