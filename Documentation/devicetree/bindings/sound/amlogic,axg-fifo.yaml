@@ -19,6 +19,7 @@ properties:
           - enum:
               - amlogic,g12a-toddr
               - amlogic,sm1-toddr
+              - amlogic,t7-toddr
           - const: amlogic,axg-toddr
       - items:
           - enum:
@@ -37,6 +38,9 @@ properties:
       - description: Peripheral clock
 
   interrupts:
+    maxItems: 1
+
+  power-domains:
     maxItems: 1
 
   resets:
@@ -69,6 +73,7 @@ allOf:
             enum:
               - amlogic,g12a-toddr
               - amlogic,sm1-toddr
+              - amlogic,t7-toddr
               - amlogic,g12a-frddr
               - amlogic,sm1-frddr
 
