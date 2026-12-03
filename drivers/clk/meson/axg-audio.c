@@ -1474,12 +1474,16 @@ struct audioclk_data {
 	struct meson_clk_hw_data hw_clks;
 	const char *rst_drvname;
 	unsigned int max_register;
+	const unsigned int *drop_ids;
+	unsigned int num_drop_ids;
+	struct clk_hw *top;
 };
 
 static int axg_audio_clkc_probe(struct platform_device *pdev)
 {
 	struct device *dev = &pdev->dev;
 	const struct audioclk_data *data;
+	struct meson_clk_hw_data *hw_clks;
 	struct auxiliary_device *auxdev;
 	struct regmap *map;
 	void __iomem *regs;
@@ -1513,11 +1517,25 @@ static int axg_audio_clkc_probe(struct platform_device *pdev)
 		return ret;
 	}
 
+	hw_clks = (struct meson_clk_hw_data *)&data->hw_clks;
+	if (data->top) {
+		hw_clks = devm_kmemdup(dev, hw_clks, sizeof(*hw_clks), GFP_KERNEL);
+		if (!hw_clks)
+			return -ENOMEM;
+		hw_clks->hws = devm_kmemdup_array(dev, hw_clks->hws, hw_clks->num,
+						  sizeof(*hw_clks->hws), GFP_KERNEL);
+		if (!hw_clks->hws)
+			return -ENOMEM;
+		for (i = 0; i < data->num_drop_ids; i++)
+			hw_clks->hws[data->drop_ids[i]] = NULL;
+		hw_clks->hws[AUD_CLKID_TOP] = data->top;
+	}
+
 	/* Take care to skip the registered input clocks */
-	for (i = AUD_CLKID_DDR_ARB; i < data->hw_clks.num; i++) {
+	for (i = AUD_CLKID_DDR_ARB; i < hw_clks->num; i++) {
 		const char *name;
 
-		hw = data->hw_clks.hws[i];
+		hw = hw_clks->hws[i];
 		/* array might be sparse */
 		if (!hw)
 			continue;
@@ -1531,7 +1549,7 @@ static int axg_audio_clkc_probe(struct platform_device *pdev)
 		}
 	}
 
-	ret = devm_of_clk_add_hw_provider(dev, meson_clk_hw_get, (void *)&data->hw_clks);
+	ret = devm_of_clk_add_hw_provider(dev, meson_clk_hw_get, hw_clks);
 	if (ret)
 		return ret;
 
