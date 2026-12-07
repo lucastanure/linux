@@ -666,7 +666,7 @@ static struct clk_regmap t7_hdmi_pll_dco = {
 	},
 	.hw.init = &(struct clk_init_data){
 		.name = "hdmi_pll_dco",
-		.ops = &meson_clk_pll_ops,
+		.ops = &meson_clk_pll_ro_ops,
 		.parent_data = (const struct clk_parent_data []) {
 			{ .fw_name = "in0", }
 		},
@@ -683,7 +683,7 @@ static struct clk_regmap t7_hdmi_pll_od = {
 	},
 	.hw.init = &(struct clk_init_data){
 		.name = "hdmi_pll_od",
-		.ops = &clk_regmap_divider_ops,
+		.ops = &clk_regmap_divider_ro_ops,
 		.parent_hws = (const struct clk_hw *[]) {
 			&t7_hdmi_pll_dco.hw
 		},
@@ -701,7 +701,7 @@ static struct clk_regmap t7_hdmi_pll = {
 	},
 	.hw.init = &(struct clk_init_data){
 		.name = "hdmi_pll",
-		.ops = &clk_regmap_divider_ops,
+		.ops = &clk_regmap_divider_ro_ops,
 		.parent_hws = (const struct clk_hw *[]) {
 			&t7_hdmi_pll_od.hw
 		},
