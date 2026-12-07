@@ -45,6 +45,15 @@
 			no-map;
 		};
 
+		linux,cma {
+			compatible = "shared-dma-pool";
+			reusable;
+			size = <0x0 0x10000000>;
+			alignment = <0x0 0x400000>;
+			alloc-ranges = <0x0 0x0 0x0 0xe0000000>;
+			linux,cma-default;
+		};
+
 		pcie_dma_pool: pcie-dma-pool {
 			compatible = "restricted-dma-pool";
 			size = <0x0 0x4000000>;
@@ -594,6 +603,10 @@
 
 &usb2_phy0 {
 	phy-supply = <&vcc5v0_usb>;
+};
+
+&vpu_hdmi {
+	status = "okay";
 };
 
 &vpu_thermal {
