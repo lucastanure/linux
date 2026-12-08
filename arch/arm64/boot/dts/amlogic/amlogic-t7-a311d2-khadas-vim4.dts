@@ -8,6 +8,7 @@
 #include "amlogic-t7.dtsi"
 #include <dt-bindings/gpio/amlogic,t7-periphs-pinctrl.h>
 #include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/sound/meson-g12a-tohdmitx.h>
 
 / {
 	model = "Khadas VIM4";
@@ -116,7 +117,10 @@
 	sound {
 		compatible = "amlogic,axg-sound-card";
 		model = "KHADAS-VIM4";
-		audio-routing = "TODDR_A IN 4", "PDM Capture";
+		audio-aux-devs = <&tdmout_b>;
+		audio-routing = "TODDR_A IN 4", "PDM Capture",
+				"TDMOUT_B IN 0", "FRDDR_A OUT 1",
+				"TDM_B Playback", "TDMOUT_B OUT";
 		clocks = <&mpll CLKID_MPLL2>,
 			 <&mpll CLKID_MPLL0>,
 			 <&mpll CLKID_MPLL1>;
@@ -136,6 +140,30 @@
 
 			codec {
 				sound-dai = <&dmics>;
+			};
+		};
+
+		dai-link-2 {
+			sound-dai = <&frddr_a>;
+		};
+
+		dai-link-3 {
+			sound-dai = <&tdmif_b>;
+			dai-format = "i2s";
+			dai-tdm-slot-tx-mask-0 = <1 1>;
+			dai-tdm-slot-width = <32>;
+			mclk-fs = <256>;
+
+			codec {
+				sound-dai = <&tohdmitx TOHDMITX_I2S_IN_B>;
+			};
+		};
+
+		dai-link-4 {
+			sound-dai = <&tohdmitx TOHDMITX_I2S_OUT>;
+
+			codec {
+				sound-dai = <&vpu_hdmi>;
 			};
 		};
 	};
@@ -417,6 +445,10 @@
 	status = "okay";
 };
 
+&frddr_a {
+	status = "okay";
+};
+
 &i2c_m_ao_a {
 	status = "okay";
 	pinctrl-0 = <&i2c0_ao_d_pins>;
@@ -581,7 +613,19 @@
 	vqmmc-supply = <&vddio_1v8>;
 };
 
+&tdmif_b {
+	status = "okay";
+};
+
+&tdmout_b {
+	status = "okay";
+};
+
 &toddr_a {
+	status = "okay";
+};
+
+&tohdmitx {
 	status = "okay";
 };
 
