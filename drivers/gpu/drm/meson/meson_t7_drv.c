@@ -14,6 +14,7 @@
 #include <linux/pm_runtime.h>
 
 #include <drm/clients/drm_client_setup.h>
+#include <drm/display/drm_hdmi_audio_helper.h>
 #include <drm/display/drm_hdmi_helper.h>
 #include <drm/display/drm_hdmi_state_helper.h>
 #include <drm/drm_atomic.h>
@@ -33,6 +34,8 @@
 #include <drm/drm_print.h>
 #include <drm/drm_probe_helper.h>
 #include <drm/drm_vblank.h>
+
+#include <sound/hdmi-codec.h>
 
 #include "meson_t7.h"
 
@@ -557,6 +560,12 @@ static void t7_crtc_atomic_enable(struct drm_crtc *crtc,
 	meson_t7_hdmi_config(t7, m, is_hdmi);
 	drm_atomic_helper_connector_hdmi_update_infoframes(connector, state);
 
+	mutex_lock(&t7->audio_lock);
+	t7->audio.output_on = true;
+	t7->audio.tmds_rate = conn_state->hdmi.tmds_char_rate;
+	if (t7->audio.active)
+		meson_t7_hdmi_audio_set(t7);
+	mutex_unlock(&t7->audio_lock);
 	t7_vpu_bits(t7, ENCP_VIDEO_SYNC_MODE, 0, 4, 1);
 
 	hsel = !!(m->flags & DRM_MODE_FLAG_PHSYNC);
@@ -593,6 +602,10 @@ static void t7_crtc_atomic_disable(struct drm_crtc *crtc,
 
 	t7_osd_disable(t7, &t7_osd2);
 	t7_osd_disable(t7, &t7_osd1);
+	mutex_lock(&t7->audio_lock);
+	t7->audio.output_on = false;
+	mutex_unlock(&t7->audio_lock);
+
 	t7_vpu_write(t7, VPU_HDMI_SETTING, 0);
 	t7_vpu_write(t7, ENCP_VIDEO_EN, 0);
 	meson_t7_hdmi_disable(t7);
@@ -872,6 +885,65 @@ static const struct drm_connector_hdmi_funcs t7_connector_hdmi_funcs = {
 	},
 };
 
+static int t7_audio_prepare(struct drm_connector *connector,
+			    struct hdmi_codec_daifmt *fmt,
+			    struct hdmi_codec_params *hparms)
+{
+	struct meson_t7_drm *t7 = to_t7(connector->dev);
+	struct t7_hdmi_audio *a = &t7->audio;
+
+	if (fmt->fmt != HDMI_I2S || fmt->bit_clk_provider ||
+	    fmt->frame_clk_provider)
+		return -EINVAL;
+
+	mutex_lock(&t7->audio_lock);
+	a->rate = hparms->sample_rate;
+	a->channels = hparms->channels;
+	memcpy(a->chst, hparms->iec.status, sizeof(a->chst));
+	a->muted = true;
+	a->active = true;
+	if (a->output_on)
+		meson_t7_hdmi_audio_set(t7);
+	mutex_unlock(&t7->audio_lock);
+
+	return drm_atomic_helper_connector_hdmi_update_audio_infoframe(connector,
+								       &hparms->cea);
+}
+
+static void t7_audio_shutdown(struct drm_connector *connector)
+{
+	struct meson_t7_drm *t7 = to_t7(connector->dev);
+
+	mutex_lock(&t7->audio_lock);
+	t7->audio.active = false;
+	t7->audio.muted = true;
+	if (t7->audio.output_on)
+		meson_t7_hdmi_audio_mute(t7, true);
+	mutex_unlock(&t7->audio_lock);
+
+	drm_atomic_helper_connector_hdmi_clear_audio_infoframe(connector);
+}
+
+static int t7_audio_mute_stream(struct drm_connector *connector, bool enable,
+				int direction)
+{
+	struct meson_t7_drm *t7 = to_t7(connector->dev);
+
+	mutex_lock(&t7->audio_lock);
+	t7->audio.muted = enable;
+	if (t7->audio.active && t7->audio.output_on)
+		meson_t7_hdmi_audio_mute(t7, enable);
+	mutex_unlock(&t7->audio_lock);
+
+	return 0;
+}
+
+static const struct drm_connector_hdmi_audio_funcs t7_hdmi_audio_funcs = {
+	.prepare = t7_audio_prepare,
+	.shutdown = t7_audio_shutdown,
+	.mute_stream = t7_audio_mute_stream,
+};
+
 static const struct drm_connector_helper_funcs t7_connector_helper_funcs = {
 	.detect_ctx = t7_connector_detect_ctx,
 	.force_ctx = drm_atomic_helper_connector_hdmi_force_ctx,
@@ -1019,6 +1091,13 @@ static int t7_kms_init(struct meson_t7_drm *t7)
 	if (ret)
 		return ret;
 
+	/* The I2S path from the tohdmitx mux carries two channels. */
+	ret = drm_connector_hdmi_audio_init(&t7->connector, t7->dev,
+					    &t7_hdmi_audio_funcs, 2, 0, false,
+					    -1);
+	if (ret)
+		return ret;
+
 	ret = drm_connector_attach_broadcast_rgb_property(&t7->connector);
 	if (ret)
 		return ret;
@@ -1144,6 +1223,10 @@ static int t7_probe(struct platform_device *pdev)
 		return dev_err_probe(dev, ret, "DMA mask\n");
 
 	ret = drmm_mutex_init(&t7->drm, &t7->tx_lock);
+	if (ret)
+		return ret;
+
+	ret = drmm_mutex_init(&t7->drm, &t7->audio_lock);
 	if (ret)
 		return ret;
 

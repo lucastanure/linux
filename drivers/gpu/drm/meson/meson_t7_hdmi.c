@@ -7,6 +7,7 @@
 #include <linux/mutex.h>
 #include <linux/regmap.h>
 
+#include <drm/display/drm_hdmi_helper.h>
 #include <drm/drm_edid.h>
 #include <drm/drm_modes.h>
 #include <drm/drm_print.h>
@@ -16,6 +17,7 @@
 #define T7_HPLL_MIN_KHZ		3000000
 #define T7_HPLL_MAX_KHZ		6000000
 #define T7_PIXCLK_MAX_KHZ	165000
+#define T7_FCLK_DIV3_KHZ	666666
 
 /*
  * Most register values below come from the Amlogic vendor kernel. Their
@@ -480,6 +482,76 @@ void meson_t7_hdmi_clear_infoframe(struct meson_t7_drm *t7, u8 bank)
 	cor_wr(t7, TPI_INFO_FSEL_IVCTX, bank);
 	cor_wr(t7, TPI_INFO_EN_IVCTX, 0);
 	mutex_unlock(&t7->tx_lock);
+}
+
+static void t7_audio_mute(struct meson_t7_drm *t7, bool mute)
+{
+	cor_wr(t7, AUD_EN_IVCTX, mute ? 0 : 3);
+	cor_bits(t7, AUDP_TXCTRL_IVCTX, mute, 7, 1);
+	cor_bits(t7, TPI_AUD_CONFIG_IVCTX, mute, 4, 1);
+}
+
+void meson_t7_hdmi_audio_mute(struct meson_t7_drm *t7, bool mute)
+{
+	mutex_lock(&t7->tx_lock);
+	t7_audio_mute(t7, mute);
+	mutex_unlock(&t7->tx_lock);
+}
+
+void meson_t7_hdmi_audio_set(struct meson_t7_drm *t7)
+{
+	const struct t7_hdmi_audio *a = &t7->audio;
+	unsigned int n, cts, div, lanes, i;
+
+	/*
+	 * The TX measures CTS itself (FREQ_SVAL is 0); only N is programmed.
+	 * The audio master clock is fclk_div3 divided down to at least
+	 * 768 * fs, as the vendor kernel does: it only has to be fast enough
+	 * to sample the I2S input, so it does not need to be exact.
+	 */
+	drm_hdmi_acr_get_n_cts(a->tmds_rate, a->rate, &n, &cts);
+	div = T7_FCLK_DIV3_KHZ / (768 * (a->rate / 1000));
+	lanes = GENMASK(DIV_ROUND_UP(a->channels, 2) - 1, 0);
+
+	mutex_lock(&t7->tx_lock);
+
+	cor_bits(t7, AIP_RST_IVCTX, 1, 0, 1);
+	clk_bits(t7, CLKCTRL_HTX_CLK_CTRL1, (2 << 9) | BIT(8) | (div - 1),
+		 0, 11);
+	cor_bits(t7, SPDIF_SSMPL2_IVCTX, 0, 5, 1);
+	top_wr(t7, HDMITX_TOP_CLK_CNTL,
+	       top_rd(t7, HDMITX_TOP_CLK_CNTL) & ~HDMITX_TOP_CLK_AUD_MCLK_SPDIF);
+
+	cor_wr(t7, AIP_HDMI2MHL_IVCTX, 0);
+	cor_wr(t7, PKT_FILTER_0_IVCTX, 0x02);
+	cor_wr(t7, ASRC_IVCTX, 0);
+	cor_wr(t7, VP_INPUT_SYNC_ADJUST_CONFIG_IVCTX, 0x01);
+	cor_wr(t7, AUDP_TXCTRL_IVCTX, BIT(7) | ((a->channels > 2) << 1));
+
+	cor_bits(t7, ACR_CTS_CLK_DIV_IVCTX, 0, 4, 1);
+	cor_wr(t7, ACR_CTRL_IVCTX, 0x02);
+	cor_wr(t7, N_SVAL1_IVCTX, n & 0xff);
+	cor_wr(t7, N_SVAL2_IVCTX, (n >> 8) & 0xff);
+	cor_wr(t7, N_SVAL3_IVCTX, (n >> 16) & 0xff);
+	cor_wr(t7, FREQ_SVAL_IVCTX, 0);
+
+	cor_wr(t7, TPI_AUD_CONFIG_IVCTX, 3 << 6);
+	cor_wr(t7, I2S_IN_MAP_IVCTX, 0xe4);
+	cor_wr(t7, I2S_IN_CTRL_IVCTX, 0x20);
+	cor_wr(t7, I2S_IN_SIZE_IVCTX, 0x0b);
+	for (i = 0; i < T7_AUDIO_CHST_LEN; i++)
+		cor_wr(t7, I2S_CHST0_IVCTX + i, a->chst[i]);
+	cor_wr(t7, SPDIF_ERTH_IVCTX, 0);
+	cor_wr(t7, AUD_MODE_IVCTX, lanes << 4);
+	cor_wr(t7, AUD_EN_IVCTX, 3);
+
+	cor_bits(t7, AIP_RST_IVCTX, 0, 0, 1);
+	t7_audio_mute(t7, a->muted);
+
+	mutex_unlock(&t7->tx_lock);
+
+	drm_dbg(&t7->drm, "audio %u Hz %u ch, N %u CTS %u, tmds %llu\n",
+		a->rate, a->channels, n, cts, a->tmds_rate);
 }
 
 void meson_t7_hdmi_phy_on(struct meson_t7_drm *t7,

@@ -179,6 +179,7 @@ struct regmap;
 /* HDMI TX top, 32-bit registers reached through the secure monitor */
 #define HDMITX_TOP_SW_RESET		0x000
 #define HDMITX_TOP_CLK_CNTL		0x004
+#define HDMITX_TOP_CLK_AUD_MCLK_SPDIF	BIT(13)
 #define HDMITX_TOP_HPD_FILTER		0x008
 #define HDMITX_TOP_INTR_MASKN		0x00c
 #define HDMITX_TOP_INTR_STAT		0x010
@@ -219,6 +220,7 @@ struct regmap;
 #define CLKRATIO_IVCTX			0x0235
 #define P2T_CTRL_IVCTX			0x0236
 #define HBLANK_REKEY_CONTROL_IVCTX	0x023c
+#define PKT_FILTER_0_IVCTX		0x0245
 #define FRL_LINK_RATE_CONFIG_IVCTX	0x029d
 #define LM_DDC_IVCTX			0x029f
 #define TEST_TXCTRL_IVCTX		0x02ca
@@ -232,7 +234,27 @@ struct regmap;
 #define VTEM_CTRL_IVCTX			0x06ed
 #define HDCP2X_TX_SRST_IVCTX		0x08b5
 #define SCRCTL_IVCTX			0x0900
+#define ACR_CTRL_IVCTX			0x0a01
+#define FREQ_SVAL_IVCTX			0x0a02
+#define N_SVAL1_IVCTX			0x0a03
+#define N_SVAL2_IVCTX			0x0a04
+#define N_SVAL3_IVCTX			0x0a05
+#define ACR_CTS_CLK_DIV_IVCTX		0x0a0e
+#define AUD_EN_IVCTX			0x0a13
+#define AUD_MODE_IVCTX			0x0a14
+#define SPDIF_SSMPL2_IVCTX		0x0a19
+#define SPDIF_ERTH_IVCTX		0x0a1b
+#define I2S_IN_MAP_IVCTX		0x0a1c
+#define I2S_IN_CTRL_IVCTX		0x0a1d
+#define I2S_CHST0_IVCTX			0x0a1e
+#define ASRC_IVCTX			0x0a25
+#define I2S_IN_SIZE_IVCTX		0x0a26
+#define AIP_RST_IVCTX			0x0a2c
+#define AIP_HDMI2MHL_IVCTX		0x0a2d
+#define AUDP_TXCTRL_IVCTX		0x0a2f
+#define TPI_AUD_CONFIG_IVCTX		0x0a62
 #define VP_INPUT_MASK_IVCTX		0x0b18
+#define VP_INPUT_SYNC_ADJUST_CONFIG_IVCTX 0x0b1c
 #define VP_OUTPUT_MAPPING_IVCTX		0x0b44
 #define VP_OUTPUT_MASK_IVCTX		0x0b46
 #define VP_CMS_CSC0_MULTI_CSC_CONFIG_IVCTX 0x0d20
@@ -254,6 +276,18 @@ struct t7_osd_state {
 };
 
 #define T7_NUM_OSD	2
+
+#define T7_AUDIO_CHST_LEN	5
+
+struct t7_hdmi_audio {
+	unsigned long long tmds_rate;
+	unsigned int rate;
+	unsigned int channels;
+	u8 chst[T7_AUDIO_CHST_LEN];
+	bool active;
+	bool muted;
+	bool output_on;
+};
 
 struct meson_t7_drm {
 	struct drm_device drm;
@@ -302,9 +336,13 @@ struct meson_t7_drm {
 
 	/*
 	 * Serialises multi-register sequences on the HDMI TX: DDC transfers,
-	 * infoframe bank writes and the interrupt status.
+	 * infoframe bank writes, the audio setup and the interrupt status.
 	 */
 	struct mutex tx_lock;
+
+	/* Protects audio, shared by the ALSA and the modeset paths. */
+	struct mutex audio_lock;
+	struct t7_hdmi_audio audio;
 };
 
 #define to_t7(d) container_of(d, struct meson_t7_drm, drm)
@@ -357,5 +395,7 @@ void meson_t7_hdmi_write_infoframe(struct meson_t7_drm *t7, u8 bank,
 void meson_t7_hdmi_clear_infoframe(struct meson_t7_drm *t7, u8 bank);
 bool meson_t7_hdmi_hpd(struct meson_t7_drm *t7);
 u32 meson_t7_hdmi_hpd_irq_status(struct meson_t7_drm *t7);
+void meson_t7_hdmi_audio_set(struct meson_t7_drm *t7);
+void meson_t7_hdmi_audio_mute(struct meson_t7_drm *t7, bool mute);
 
 #endif
