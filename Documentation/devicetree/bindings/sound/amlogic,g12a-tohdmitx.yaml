@@ -11,6 +11,15 @@ maintainers:
 
 allOf:
   - $ref: dai-common.yaml#
+  - if:
+      properties:
+        compatible:
+          not:
+            contains:
+              const: amlogic,t7-tohdmitx
+    then:
+      properties:
+        power-domains: false
 
 properties:
   $nodename:
@@ -24,8 +33,13 @@ properties:
           - enum:
               - amlogic,sm1-tohdmitx
           - const: amlogic,g12a-tohdmitx
+      - items:
+          - const: amlogic,t7-tohdmitx
 
   reg:
+    maxItems: 1
+
+  power-domains:
     maxItems: 1
 
   resets:
