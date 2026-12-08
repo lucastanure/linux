@@ -103,6 +103,7 @@ struct regmap;
 /* VENC */
 #define ENCI_VIDEO_EN			0x1b57
 #define VENC_INTCTRL			0x1b6e
+#define VPU_VENCP_STAT			0x1ced
 #define ENCP_VIDEO_EN			0x1b80
 #define ENCP_VIDEO_SYNC_MODE		0x1b81
 #define ENCP_VIDEO_MODE			0x1b8d
@@ -238,6 +239,7 @@ struct regmap;
 #define VP_CMS_CSC1_MULTI_CSC_CONFIG_IVCTX 0x0da0
 
 struct t7_osd_state {
+	bool enable;
 	bool alpha;
 	bool premult;
 	u32 cfg_w0;
@@ -278,6 +280,21 @@ struct meson_t7_drm {
 	int vsync_irq;
 	int hpd_irq;
 	struct delayed_work hpd_work;
+	u32 vsync_limit;
+
+	/*
+	 * Plane registers are latched in the vsync interrupt. atomic_update
+	 * fills osd_next, atomic_flush moves it to osd_pend, and the vsync
+	 * handler writes osd_pend to the hardware. All of these, and event
+	 * and vbl_held, are protected by drm.event_lock.
+	 */
+	struct t7_osd_state osd_next[T7_NUM_OSD];
+	struct t7_osd_state osd_pend[T7_NUM_OSD];
+	unsigned int osd_staged;
+	unsigned int osd_dirty;
+	unsigned int osd_hw_on;
+	struct drm_pending_vblank_event *event;
+	bool vbl_held;
 
 	struct drm_crtc crtc;
 	struct drm_encoder encoder;

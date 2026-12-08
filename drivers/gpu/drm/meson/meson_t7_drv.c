@@ -138,10 +138,11 @@ static void t7_osd_disable(struct meson_t7_drm *t7, const struct t7_osd *osd)
 		    OSD_BLEND_DIN_EN_SHIFT + osd->din, 1);
 	t7_vpu_write(t7, osd->scope_h, OSD_BLEND_SCOPE_NONE);
 	t7_vpu_write(t7, osd->scope_v, OSD_BLEND_SCOPE_NONE);
+	t7->osd_hw_on &= ~BIT(osd->id);
 }
 
 static void t7_osd_write(struct meson_t7_drm *t7, const struct t7_osd *osd,
-			 const struct t7_osd_state *s)
+			 const struct t7_osd_state *s, bool blend)
 {
 	t7_vpu_write(t7, osd->blk0_cfg_w0, s->cfg_w0);
 	t7_vpu_write(t7, osd->blk0_cfg_w1, s->cfg_w1);
@@ -165,11 +166,37 @@ static void t7_osd_write(struct meson_t7_drm *t7, const struct t7_osd *osd,
 	t7_vpu_write(t7, osd->ctrl_stat,
 		     (7 << 24) | OSD_ENABLE | (0x100 << OSD_GLOBAL_ALPHA_SHIFT) |
 		     OSD_MEM_LINEAR_ADDR | OSD_BLK0_ENABLE);
+	t7->osd_hw_on |= BIT(osd->id);
+
+	if (!blend)
+		return;
 
 	t7_vpu_write(t7, osd->scope_h, s->scope_h);
 	t7_vpu_write(t7, osd->scope_v, s->scope_v);
 	t7_vpu_bits(t7, VIU_OSD_BLEND_CTRL, 1,
 		    OSD_BLEND_DIN_EN_SHIFT + osd->din, 1);
+}
+
+static void t7_osd_apply(struct meson_t7_drm *t7, bool two_step)
+{
+	unsigned int i;
+
+	for (i = 0; i < T7_NUM_OSD; i++) {
+		const struct t7_osd_state *s = &t7->osd_pend[i];
+
+		if (!(t7->osd_dirty & BIT(i)))
+			continue;
+
+		if (!s->enable) {
+			t7_osd_disable(t7, t7_osds[i]);
+			t7->osd_dirty &= ~BIT(i);
+		} else if (two_step && !(t7->osd_hw_on & BIT(i))) {
+			t7_osd_write(t7, t7_osds[i], s, false);
+		} else {
+			t7_osd_write(t7, t7_osds[i], s, true);
+			t7->osd_dirty &= ~BIT(i);
+		}
+	}
 }
 
 static void t7_vpu_clk_init(struct meson_t7_drm *t7)
@@ -374,7 +401,7 @@ static void t7_plane_atomic_update(struct drm_plane *plane,
 	struct meson_t7_drm *t7 = to_t7(plane->dev);
 	const struct t7_osd *osd = t7_plane_osd(plane);
 	struct drm_plane_state *ps = drm_atomic_get_new_plane_state(state, plane);
-	struct t7_osd_state s = {};
+	struct t7_osd_state *s = &t7->osd_next[osd->id];
 	struct drm_framebuffer *fb = ps->fb;
 	struct drm_rect *d = &ps->dst;
 	u32 src_x = ps->src.x1 >> 16, src_y = ps->src.y1 >> 16;
@@ -383,14 +410,15 @@ static void t7_plane_atomic_update(struct drm_plane *plane,
 	u32 cfg0 = OSD_ENDIANNESS_LE;
 	dma_addr_t addr;
 
-	if (!ps->visible) {
-		t7_osd_disable(t7, osd);
-		return;
-	}
+	*s = (struct t7_osd_state){};
+	t7->osd_staged |= BIT(osd->id);
 
-	s.alpha = fb->format->has_alpha &&
-		  ps->pixel_blend_mode != DRM_MODE_BLEND_PIXEL_NONE;
-	s.premult = s.alpha && ps->pixel_blend_mode == DRM_MODE_BLEND_PREMULTI;
+	if (!ps->visible)
+		return;
+
+	s->alpha = fb->format->has_alpha &&
+		   ps->pixel_blend_mode != DRM_MODE_BLEND_PIXEL_NONE;
+	s->premult = s->alpha && ps->pixel_blend_mode == DRM_MODE_BLEND_PREMULTI;
 
 	addr = drm_fb_dma_get_gem_addr(fb, ps, 0);
 	addr -= src_y * fb->pitches[0] + src_x * fb->format->cpp[0];
@@ -408,23 +436,26 @@ static void t7_plane_atomic_update(struct drm_plane *plane,
 		break;
 	}
 
-	s.cfg_w0 = cfg0;
-	s.cfg_w1 = ((src_x + w - 1) << 16) | src_x;
-	s.cfg_w2 = ((src_y + h - 1) << 16) | src_y;
-	s.cfg_w3 = ((d->x2 - 1) << 16) | d->x1;
-	s.cfg_w4 = ((d->y2 - 1) << 16) | d->y1;
-	s.addr = addr >> 4;
-	s.stride = fb->pitches[0] >> 4;
-	s.scope_h = s.cfg_w3;
-	s.scope_v = s.cfg_w4;
-
-	t7_osd_write(t7, osd, &s);
+	s->enable = true;
+	s->cfg_w0 = cfg0;
+	s->cfg_w1 = ((src_x + w - 1) << 16) | src_x;
+	s->cfg_w2 = ((src_y + h - 1) << 16) | src_y;
+	s->cfg_w3 = ((d->x2 - 1) << 16) | d->x1;
+	s->cfg_w4 = ((d->y2 - 1) << 16) | d->y1;
+	s->addr = addr >> 4;
+	s->stride = fb->pitches[0] >> 4;
+	s->scope_h = s->cfg_w3;
+	s->scope_v = s->cfg_w4;
 }
 
 static void t7_plane_atomic_disable(struct drm_plane *plane,
 				    struct drm_atomic_commit *state)
 {
-	t7_osd_disable(to_t7(plane->dev), t7_plane_osd(plane));
+	struct meson_t7_drm *t7 = to_t7(plane->dev);
+	const struct t7_osd *osd = t7_plane_osd(plane);
+
+	t7->osd_next[osd->id] = (struct t7_osd_state){};
+	t7->osd_staged |= BIT(osd->id);
 }
 
 static const struct drm_plane_helper_funcs t7_plane_helper_funcs = {
@@ -505,6 +536,13 @@ static void t7_crtc_atomic_enable(struct drm_crtc *crtc,
 	if (drm_WARN_ON(&t7->drm, !conn_state))
 		return;
 
+	/*
+	 * Plane registers written after about line 8 of the frame tear
+	 * (measured on the VIM4), so the vsync handler only writes them up
+	 * to line 6, or to the end of the vsync pulse if that is earlier.
+	 */
+	t7->vsync_limit = min_t(u32, 6, 1 + m->vsync_end - m->vsync_start);
+
 	t7_blend_setup(t7, m->hdisplay, m->vdisplay);
 	t7_osd_matrix_set(t7, conn_state->hdmi.is_limited_range);
 
@@ -539,6 +577,18 @@ static void t7_crtc_atomic_disable(struct drm_crtc *crtc,
 	struct drm_crtc_state *crtc_state =
 		drm_atomic_get_new_crtc_state(state, crtc);
 
+	spin_lock_irq(&crtc->dev->event_lock);
+	t7->osd_dirty = 0;
+	if (t7->event) {
+		drm_crtc_send_vblank_event(crtc, t7->event);
+		t7->event = NULL;
+	}
+	if (t7->vbl_held) {
+		t7->vbl_held = false;
+		drm_crtc_vblank_put(crtc);
+	}
+	spin_unlock_irq(&crtc->dev->event_lock);
+
 	drm_crtc_vblank_off(crtc);
 
 	t7_osd_disable(t7, &t7_osd2);
@@ -559,20 +609,43 @@ static void t7_crtc_atomic_disable(struct drm_crtc *crtc,
 static void t7_crtc_atomic_flush(struct drm_crtc *crtc,
 				 struct drm_atomic_commit *state)
 {
+	struct meson_t7_drm *t7 = to_t7(crtc->dev);
 	struct drm_crtc_state *crtc_state =
 		drm_atomic_get_new_crtc_state(state, crtc);
 	struct drm_pending_vblank_event *event = crtc_state->event;
-
-	if (!event)
-		return;
+	unsigned int i;
 
 	crtc_state->event = NULL;
 
 	spin_lock_irq(&crtc->dev->event_lock);
-	if (drm_crtc_vblank_get(crtc) == 0)
-		drm_crtc_arm_vblank_event(crtc, event);
-	else
-		drm_crtc_send_vblank_event(crtc, event);
+	for (i = 0; i < T7_NUM_OSD; i++)
+		if (t7->osd_staged & BIT(i))
+			t7->osd_pend[i] = t7->osd_next[i];
+	t7->osd_dirty |= t7->osd_staged;
+	t7->osd_staged = 0;
+
+	if (!crtc_state->active || drm_crtc_vblank_get(crtc)) {
+		t7_osd_apply(t7, false);
+		if (event)
+			drm_crtc_send_vblank_event(crtc, event);
+		spin_unlock_irq(&crtc->dev->event_lock);
+		return;
+	}
+
+	if (t7->vbl_held)
+		drm_crtc_vblank_put(crtc);
+	t7->vbl_held = true;
+
+	/*
+	 * A legacy cursor update does not wait for the previous flip, so an
+	 * older event can still be pending here. Its frame is replaced by
+	 * this one, so complete it now.
+	 */
+	if (event) {
+		if (t7->event)
+			drm_crtc_send_vblank_event(crtc, t7->event);
+		t7->event = event;
+	}
 	spin_unlock_irq(&crtc->dev->event_lock);
 }
 
@@ -634,8 +707,39 @@ static const struct drm_crtc_funcs t7_crtc_funcs = {
 static irqreturn_t t7_vsync_irq(int irq, void *arg)
 {
 	struct meson_t7_drm *t7 = arg;
+	struct drm_crtc *crtc = &t7->crtc;
+	struct drm_pending_vblank_event *event = NULL;
+	bool put = false;
+	u32 line;
 
-	drm_crtc_handle_vblank(&t7->crtc);
+	spin_lock(&t7->drm.event_lock);
+	/*
+	 * A late interrupt leaves the planes for the next frame: see
+	 * vsync_limit. A plane is switched on in two frames, fetch first and
+	 * blend next, or its first frame shows garbage.
+	 */
+	line = (t7_vpu_read(t7, VPU_VENCP_STAT) >> 16) & 0x1fff;
+	if (t7->osd_dirty && line <= t7->vsync_limit)
+		t7_osd_apply(t7, true);
+	if (!t7->osd_dirty) {
+		event = t7->event;
+		t7->event = NULL;
+		put = t7->vbl_held;
+		t7->vbl_held = false;
+	}
+	spin_unlock(&t7->drm.event_lock);
+
+	drm_crtc_handle_vblank(crtc);
+
+	if (event || put) {
+		spin_lock(&t7->drm.event_lock);
+		if (event)
+			drm_crtc_send_vblank_event(crtc, event);
+		if (put)
+			drm_crtc_vblank_put(crtc);
+		spin_unlock(&t7->drm.event_lock);
+	}
+
 	return IRQ_HANDLED;
 }
 
@@ -804,11 +908,26 @@ static const struct drm_mode_config_funcs t7_mode_config_funcs = {
 };
 
 /*
- * The CRTC, and with it the VPU clocks, must be on before the plane
- * registers are written.
+ * As drm_atomic_helper_commit_tail_rpm(): the CRTC, and with it the vsync
+ * interrupt, is on before the planes are committed. The plane registers
+ * are written by the vsync handler, which sends the event when they are
+ * on the screen, so wait for flip_done rather than for one more vblank.
  */
+static void t7_atomic_commit_tail(struct drm_atomic_commit *state)
+{
+	struct drm_device *dev = state->dev;
+
+	drm_atomic_helper_commit_modeset_disables(dev, state);
+	drm_atomic_helper_commit_modeset_enables(dev, state);
+	drm_atomic_helper_commit_planes(dev, state,
+					DRM_PLANE_COMMIT_ACTIVE_ONLY);
+	drm_atomic_helper_commit_hw_done(state);
+	drm_atomic_helper_wait_for_flip_done(dev, state);
+	drm_atomic_helper_cleanup_planes(dev, state);
+}
+
 static const struct drm_mode_config_helper_funcs t7_mode_config_helpers = {
-	.atomic_commit_tail = drm_atomic_helper_commit_tail_rpm,
+	.atomic_commit_tail = t7_atomic_commit_tail,
 };
 
 DEFINE_DRM_GEM_DMA_FOPS(t7_fops);
