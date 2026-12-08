@@ -32,15 +32,56 @@
 #define  CTRL0_SPDIF_SEL		(0x1 << CTRL0_SPDIF_SEL_SHIFT)
 #define  CTRL0_SPDIF_CLK_SEL		BIT(0)
 
+#define  CTRL0_T7_SPDIF_DAT_EN_SHIFT	31
+#define  CTRL0_T7_SPDIF_CLK_EN_SHIFT	30
+#define  CTRL0_T7_I2S_DAT_EN_SHIFT	29
+#define  CTRL0_T7_I2S_CLK_EN_SHIFT	28
+#define  CTRL0_T7_MCLK_DIV		GENMASK(27, 20)
+#define  CTRL0_T7_MCLK_EN_SHIFT		19
+#define  CTRL0_T7_MCLK_SEL		GENMASK(18, 16)
+
+#define TOHDMITX_NUM_I2S_IN		3
+
 struct g12a_tohdmitx_data {
 	const struct snd_soc_component_driver *component_drv;
 	struct snd_soc_dai_driver *dai_drv;
 	unsigned int num_dai_drv;
+	bool has_mclk;
+};
+
+struct g12a_tohdmitx {
+	bool has_mclk;
+	unsigned int mclk_rate[TOHDMITX_NUM_I2S_IN];
+	unsigned int mclk_div[TOHDMITX_NUM_I2S_IN];
 };
 
 static const char * const g12a_tohdmitx_i2s_mux_texts[] = {
 	"I2S A", "I2S B", "I2S C",
 };
+
+/*
+ * The HDMI TX master clock must come from the same I2S input as the
+ * data, so it follows the input mux. Its divider depends on the rate of
+ * that input, known once its hw_params ran.
+ */
+static void g12a_tohdmitx_mclk_set(struct snd_soc_component *component,
+				   unsigned int input)
+{
+	struct g12a_tohdmitx *priv = snd_soc_component_get_drvdata(component);
+	unsigned int div = priv->mclk_div[input];
+	unsigned int mask = CTRL0_T7_MCLK_SEL;
+	unsigned int val = FIELD_PREP(CTRL0_T7_MCLK_SEL, input);
+
+	if (!priv->has_mclk)
+		return;
+
+	if (div) {
+		mask |= CTRL0_T7_MCLK_DIV;
+		val |= FIELD_PREP(CTRL0_T7_MCLK_DIV, div - 1);
+	}
+
+	snd_soc_component_update_bits(component, TOHDMITX_CTRL0, mask, val);
+}
 
 static int g12a_tohdmitx_i2s_mux_put_enum(struct snd_kcontrol *kcontrol,
 				   struct snd_ctl_elem_value *ucontrol)
@@ -72,6 +113,7 @@ static int g12a_tohdmitx_i2s_mux_put_enum(struct snd_kcontrol *kcontrol,
 				      FIELD_PREP(CTRL0_I2S_DAT_SEL, mux) |
 				      FIELD_PREP(CTRL0_I2S_LRCLK_SEL, mux) |
 				      FIELD_PREP(CTRL0_I2S_BCLK_SEL, mux));
+	g12a_tohdmitx_mclk_set(component, mux);
 
 	snd_soc_dapm_mux_update_power(dapm, kcontrol, mux, e, NULL);
 
@@ -148,6 +190,31 @@ static const struct snd_soc_dapm_widget g12a_tohdmitx_widgets[] = {
 			    &g12a_tohdmitx_out_enable),
 };
 
+static const struct snd_kcontrol_new t7_tohdmitx_i2s_out_enable =
+	SOC_DAPM_SINGLE_AUTODISABLE("Switch", TOHDMITX_CTRL0,
+				    CTRL0_T7_I2S_DAT_EN_SHIFT, 1, 0);
+
+static const struct snd_kcontrol_new t7_tohdmitx_spdif_out_enable =
+	SOC_DAPM_SINGLE_AUTODISABLE("Switch", TOHDMITX_CTRL0,
+				    CTRL0_T7_SPDIF_DAT_EN_SHIFT, 1, 0);
+
+static const struct snd_soc_dapm_widget t7_tohdmitx_widgets[] = {
+	SND_SOC_DAPM_MUX("I2S SRC", SND_SOC_NOPM, 0, 0,
+			 &g12a_tohdmitx_i2s_mux),
+	SND_SOC_DAPM_SWITCH("I2S OUT EN", SND_SOC_NOPM, 0, 0,
+			    &t7_tohdmitx_i2s_out_enable),
+	SND_SOC_DAPM_SUPPLY("I2S CLK EN", TOHDMITX_CTRL0,
+			    CTRL0_T7_I2S_CLK_EN_SHIFT, 0, NULL, 0),
+	SND_SOC_DAPM_SUPPLY("I2S MCLK EN", TOHDMITX_CTRL0,
+			    CTRL0_T7_MCLK_EN_SHIFT, 0, NULL, 0),
+	SND_SOC_DAPM_MUX("SPDIF SRC", SND_SOC_NOPM, 0, 0,
+			 &g12a_tohdmitx_spdif_mux),
+	SND_SOC_DAPM_SWITCH("SPDIF OUT EN", SND_SOC_NOPM, 0, 0,
+			    &t7_tohdmitx_spdif_out_enable),
+	SND_SOC_DAPM_SUPPLY("SPDIF CLK EN", TOHDMITX_CTRL0,
+			    CTRL0_T7_SPDIF_CLK_EN_SHIFT, 0, NULL, 0),
+};
+
 static int g12a_tohdmitx_input_xlate_tdm_slot_mask(unsigned int slots,
 						    unsigned int *tx_mask,
 						    unsigned int *rx_mask)
@@ -162,6 +229,57 @@ static const struct snd_soc_dai_ops g12a_tohdmitx_input_ops = {
 	.remove			= meson_codec_glue_input_dai_remove,
 	.hw_params		= meson_codec_glue_input_hw_params,
 	.set_fmt		= meson_codec_glue_input_set_fmt,
+	.xlate_tdm_slot_mask	= g12a_tohdmitx_input_xlate_tdm_slot_mask,
+};
+
+static int t7_tohdmitx_i2s_set_sysclk(struct snd_soc_dai *dai, int clk_id,
+				      unsigned int freq, int dir)
+{
+	struct g12a_tohdmitx *priv = snd_soc_component_get_drvdata(dai->component);
+
+	priv->mclk_rate[dai->id] = freq;
+	return 0;
+}
+
+static int t7_tohdmitx_i2s_hw_params(struct snd_pcm_substream *substream,
+				     struct snd_pcm_hw_params *params,
+				     struct snd_soc_dai *dai)
+{
+	struct snd_soc_component *component = dai->component;
+	struct g12a_tohdmitx *priv = snd_soc_component_get_drvdata(component);
+	unsigned int mclk = priv->mclk_rate[dai->id];
+	unsigned int fs128 = params_rate(params) * 128;
+	unsigned int div, sel;
+	int ret;
+
+	ret = meson_codec_glue_input_hw_params(substream, params, dai);
+	if (ret)
+		return ret;
+
+	/* The TDM master clock must be a multiple of 128 * fs: see mclk-fs. */
+	div = fs128 ? mclk / fs128 : 0;
+	if (!div || mclk % fs128 ||
+	    div > FIELD_MAX(CTRL0_T7_MCLK_DIV) + 1) {
+		dev_err(dai->dev, "can't derive 128 * fs from mclk %u\n", mclk);
+		return -EINVAL;
+	}
+
+	priv->mclk_div[dai->id] = div;
+
+	sel = FIELD_GET(CTRL0_I2S_DAT_SEL,
+			snd_soc_component_read(component, TOHDMITX_CTRL0));
+	if (sel == dai->id)
+		g12a_tohdmitx_mclk_set(component, sel);
+
+	return 0;
+}
+
+static const struct snd_soc_dai_ops t7_tohdmitx_i2s_input_ops = {
+	.probe			= meson_codec_glue_input_dai_probe,
+	.remove			= meson_codec_glue_input_dai_remove,
+	.hw_params		= t7_tohdmitx_i2s_hw_params,
+	.set_fmt		= meson_codec_glue_input_set_fmt,
+	.set_sysclk		= t7_tohdmitx_i2s_set_sysclk,
 	.xlate_tdm_slot_mask	= g12a_tohdmitx_input_xlate_tdm_slot_mask,
 };
 
@@ -226,6 +344,23 @@ static struct snd_soc_dai_driver g12a_tohdmitx_dai_drv[] = {
 		     TOHDMITX_SPDIF_FORMATS, 2),
 };
 
+static struct snd_soc_dai_driver t7_tohdmitx_dai_drv[] = {
+	TOHDMITX_IN("I2S IN A", TOHDMITX_I2S_IN_A,
+		    TOHDMITX_I2S_FORMATS, 8, &t7_tohdmitx_i2s_input_ops),
+	TOHDMITX_IN("I2S IN B", TOHDMITX_I2S_IN_B,
+		    TOHDMITX_I2S_FORMATS, 8, &t7_tohdmitx_i2s_input_ops),
+	TOHDMITX_IN("I2S IN C", TOHDMITX_I2S_IN_C,
+		    TOHDMITX_I2S_FORMATS, 8, &t7_tohdmitx_i2s_input_ops),
+	TOHDMITX_OUT("I2S OUT", TOHDMITX_I2S_OUT,
+		     TOHDMITX_I2S_FORMATS, 8),
+	TOHDMITX_IN("SPDIF IN A", TOHDMITX_SPDIF_IN_A,
+		    TOHDMITX_SPDIF_FORMATS, 2, &g12a_tohdmitx_input_ops),
+	TOHDMITX_IN("SPDIF IN B", TOHDMITX_SPDIF_IN_B,
+		    TOHDMITX_SPDIF_FORMATS, 2, &g12a_tohdmitx_input_ops),
+	TOHDMITX_OUT("SPDIF OUT", TOHDMITX_SPDIF_OUT,
+		     TOHDMITX_SPDIF_FORMATS, 2),
+};
+
 static int g12a_tohdmi_component_probe(struct snd_soc_component *c)
 {
 	/* Initialize the static clock parameters */
@@ -254,10 +389,41 @@ static const struct snd_soc_component_driver g12a_tohdmitx_component_drv = {
 	.endianness		= 1,
 };
 
+static const struct snd_soc_dapm_route t7_tohdmitx_routes[] = {
+	{ "I2S SRC", "I2S A", "I2S IN A Playback" },
+	{ "I2S SRC", "I2S B", "I2S IN B Playback" },
+	{ "I2S SRC", "I2S C", "I2S IN C Playback" },
+	{ "I2S OUT EN", "Switch", "I2S SRC" },
+	{ "I2S OUT EN", NULL, "I2S CLK EN" },
+	{ "I2S OUT EN", NULL, "I2S MCLK EN" },
+	{ "I2S OUT Capture", NULL, "I2S OUT EN" },
+	{ "SPDIF SRC", "SPDIF A", "SPDIF IN A Playback" },
+	{ "SPDIF SRC", "SPDIF B", "SPDIF IN B Playback" },
+	{ "SPDIF OUT EN", "Switch", "SPDIF SRC" },
+	{ "SPDIF OUT EN", NULL, "SPDIF CLK EN" },
+	{ "SPDIF OUT Capture", NULL, "SPDIF OUT EN" },
+};
+
+static const struct snd_soc_component_driver t7_tohdmitx_component_drv = {
+	.probe			= g12a_tohdmi_component_probe,
+	.dapm_widgets		= t7_tohdmitx_widgets,
+	.num_dapm_widgets	= ARRAY_SIZE(t7_tohdmitx_widgets),
+	.dapm_routes		= t7_tohdmitx_routes,
+	.num_dapm_routes	= ARRAY_SIZE(t7_tohdmitx_routes),
+	.endianness		= 1,
+};
+
 static const struct g12a_tohdmitx_data g12a_tohdmitx_data = {
 	.component_drv	= &g12a_tohdmitx_component_drv,
 	.dai_drv	= g12a_tohdmitx_dai_drv,
 	.num_dai_drv	= ARRAY_SIZE(g12a_tohdmitx_dai_drv),
+};
+
+static const struct g12a_tohdmitx_data t7_tohdmitx_data = {
+	.component_drv	= &t7_tohdmitx_component_drv,
+	.dai_drv	= t7_tohdmitx_dai_drv,
+	.num_dai_drv	= ARRAY_SIZE(t7_tohdmitx_dai_drv),
+	.has_mclk	= true,
 };
 
 static const struct regmap_config g12a_tohdmitx_regmap_cfg = {
@@ -270,6 +436,9 @@ static const struct of_device_id g12a_tohdmitx_of_match[] = {
 	{
 		.compatible = "amlogic,g12a-tohdmitx",
 		.data = &g12a_tohdmitx_data,
+	}, {
+		.compatible = "amlogic,t7-tohdmitx",
+		.data = &t7_tohdmitx_data,
 	},
 	{}
 };
@@ -279,6 +448,7 @@ static int g12a_tohdmitx_probe(struct platform_device *pdev)
 {
 	const struct g12a_tohdmitx_data *data;
 	struct device *dev = &pdev->dev;
+	struct g12a_tohdmitx *priv;
 	void __iomem *regs;
 	struct regmap *map;
 	int ret;
@@ -286,6 +456,12 @@ static int g12a_tohdmitx_probe(struct platform_device *pdev)
 	data = device_get_match_data(dev);
 	if (!data)
 		return -ENODEV;
+
+	priv = devm_kzalloc(dev, sizeof(*priv), GFP_KERNEL);
+	if (!priv)
+		return -ENOMEM;
+	priv->has_mclk = data->has_mclk;
+	platform_set_drvdata(pdev, priv);
 
 	ret = device_reset(dev);
 	if (ret)
