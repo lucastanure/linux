@@ -16,6 +16,9 @@ enum {
 	SM_A1_PWRC_SET,
 	SM_A1_PWRC_GET,
 	SM_LOAD_VIDEO_FW,
+	SM_HDMITX_READ,
+	SM_HDMITX_WRITE,
+	SM_HDCPTX_IOOPR,
 };
 
 struct meson_sm_firmware;
