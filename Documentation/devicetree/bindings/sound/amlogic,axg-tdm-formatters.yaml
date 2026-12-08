@@ -18,6 +18,7 @@ properties:
       - amlogic,g12a-tdmin
       - amlogic,sm1-tdmin
       - amlogic,axg-tdmin
+      - amlogic,t7-tdmout
 
   clocks:
     items:
@@ -34,6 +35,9 @@ properties:
       - const: sclk_sel
       - const: lrclk
       - const: lrclk_sel
+
+  power-domains:
+    maxItems: 1
 
   reg:
     maxItems: 1
@@ -59,6 +63,7 @@ allOf:
               - amlogic,sm1-tdmin
               - amlogic,g12a-tdmout
               - amlogic,sm1-tdmout
+              - amlogic,t7-tdmout
     then:
       required:
         - resets
@@ -66,6 +71,16 @@ allOf:
     else:
       properties:
         resets: false
+
+  - if:
+      properties:
+        compatible:
+          not:
+            contains:
+              const: amlogic,t7-tdmout
+    then:
+      properties:
+        power-domains: false
 
 unevaluatedProperties: false
 
