@@ -6,6 +6,7 @@
 #include <linux/bitfield.h>
 #include <linux/clk.h>
 #include <linux/module.h>
+#include <linux/property.h>
 #include <sound/pcm_params.h>
 #include <linux/regmap.h>
 #include <linux/reset.h>
@@ -30,6 +31,12 @@
 #define  CTRL0_SPDIF_SEL_SHIFT		1
 #define  CTRL0_SPDIF_SEL		(0x1 << CTRL0_SPDIF_SEL_SHIFT)
 #define  CTRL0_SPDIF_CLK_SEL		BIT(0)
+
+struct g12a_tohdmitx_data {
+	const struct snd_soc_component_driver *component_drv;
+	struct snd_soc_dai_driver *dai_drv;
+	unsigned int num_dai_drv;
+};
 
 static const char * const g12a_tohdmitx_i2s_mux_texts[] = {
 	"I2S A", "I2S B", "I2S C",
@@ -188,11 +195,11 @@ static const struct snd_soc_dai_ops g12a_tohdmitx_output_ops = {
 	.formats	= (xfmt),				\
 }
 
-#define TOHDMITX_IN(xname, xid, xfmt, xchmax) {				\
+#define TOHDMITX_IN(xname, xid, xfmt, xchmax, xops) {			\
 	.name = xname,							\
 	.id = (xid),							\
 	.playback = TOHDMITX_STREAM(xname, "Playback", xfmt, xchmax),	\
-	.ops = &g12a_tohdmitx_input_ops,				\
+	.ops = (xops),							\
 }
 
 #define TOHDMITX_OUT(xname, xid, xfmt, xchmax) {			\
@@ -204,17 +211,17 @@ static const struct snd_soc_dai_ops g12a_tohdmitx_output_ops = {
 
 static struct snd_soc_dai_driver g12a_tohdmitx_dai_drv[] = {
 	TOHDMITX_IN("I2S IN A", TOHDMITX_I2S_IN_A,
-		    TOHDMITX_I2S_FORMATS, 8),
+		    TOHDMITX_I2S_FORMATS, 8, &g12a_tohdmitx_input_ops),
 	TOHDMITX_IN("I2S IN B", TOHDMITX_I2S_IN_B,
-		    TOHDMITX_I2S_FORMATS, 8),
+		    TOHDMITX_I2S_FORMATS, 8, &g12a_tohdmitx_input_ops),
 	TOHDMITX_IN("I2S IN C", TOHDMITX_I2S_IN_C,
-		    TOHDMITX_I2S_FORMATS, 8),
+		    TOHDMITX_I2S_FORMATS, 8, &g12a_tohdmitx_input_ops),
 	TOHDMITX_OUT("I2S OUT", TOHDMITX_I2S_OUT,
 		     TOHDMITX_I2S_FORMATS, 8),
 	TOHDMITX_IN("SPDIF IN A", TOHDMITX_SPDIF_IN_A,
-		    TOHDMITX_SPDIF_FORMATS, 2),
+		    TOHDMITX_SPDIF_FORMATS, 2, &g12a_tohdmitx_input_ops),
 	TOHDMITX_IN("SPDIF IN B", TOHDMITX_SPDIF_IN_B,
-		    TOHDMITX_SPDIF_FORMATS, 2),
+		    TOHDMITX_SPDIF_FORMATS, 2, &g12a_tohdmitx_input_ops),
 	TOHDMITX_OUT("SPDIF OUT", TOHDMITX_SPDIF_OUT,
 		     TOHDMITX_SPDIF_FORMATS, 2),
 };
@@ -247,6 +254,12 @@ static const struct snd_soc_component_driver g12a_tohdmitx_component_drv = {
 	.endianness		= 1,
 };
 
+static const struct g12a_tohdmitx_data g12a_tohdmitx_data = {
+	.component_drv	= &g12a_tohdmitx_component_drv,
+	.dai_drv	= g12a_tohdmitx_dai_drv,
+	.num_dai_drv	= ARRAY_SIZE(g12a_tohdmitx_dai_drv),
+};
+
 static const struct regmap_config g12a_tohdmitx_regmap_cfg = {
 	.reg_bits	= 32,
 	.val_bits	= 32,
@@ -254,17 +267,25 @@ static const struct regmap_config g12a_tohdmitx_regmap_cfg = {
 };
 
 static const struct of_device_id g12a_tohdmitx_of_match[] = {
-	{ .compatible = "amlogic,g12a-tohdmitx", },
+	{
+		.compatible = "amlogic,g12a-tohdmitx",
+		.data = &g12a_tohdmitx_data,
+	},
 	{}
 };
 MODULE_DEVICE_TABLE(of, g12a_tohdmitx_of_match);
 
 static int g12a_tohdmitx_probe(struct platform_device *pdev)
 {
+	const struct g12a_tohdmitx_data *data;
 	struct device *dev = &pdev->dev;
 	void __iomem *regs;
 	struct regmap *map;
 	int ret;
+
+	data = device_get_match_data(dev);
+	if (!data)
+		return -ENODEV;
 
 	ret = device_reset(dev);
 	if (ret)
@@ -281,9 +302,9 @@ static int g12a_tohdmitx_probe(struct platform_device *pdev)
 		return PTR_ERR(map);
 	}
 
-	return devm_snd_soc_register_component(dev,
-			&g12a_tohdmitx_component_drv, g12a_tohdmitx_dai_drv,
-			ARRAY_SIZE(g12a_tohdmitx_dai_drv));
+	return devm_snd_soc_register_component(dev, data->component_drv,
+					       data->dai_drv,
+					       data->num_dai_drv);
 }
 
 static struct platform_driver g12a_tohdmitx_pdrv = {
