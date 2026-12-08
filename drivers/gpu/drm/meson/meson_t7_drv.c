@@ -6,6 +6,7 @@
 #include <linux/dma-mapping.h>
 #include <linux/firmware/meson/meson_sm.h>
 #include <linux/interrupt.h>
+#include <linux/mfd/syscon.h>
 #include <linux/module.h>
 #include <linux/of.h>
 #include <linux/of_platform.h>
@@ -276,7 +277,10 @@ static void t7_venc_route(struct meson_t7_drm *t7)
 	if (ret)
 		drm_err(&t7->drm, "encoder routing failed: %d\n", ret);
 
-	t7_io_bits(t7->sysctrl, SYSCTRL_VPU_SECURE_REG0, 0, 16, 1);
+	ret = regmap_update_bits(t7->sysctrl, SYSCTRL_VPU_SECURE_REG0,
+				 SYSCTRL_VPU_SECURE_ENC, 0);
+	if (ret)
+		drm_err(&t7->drm, "VPU secure bit: %d\n", ret);
 	t7_vpu_write(t7, VPU_VIU_VENC_MUX_CTRL, 0x3c);
 }
 
@@ -1157,9 +1161,8 @@ static void __iomem *t7_ioremap(struct platform_device *pdev,
 	void __iomem *base;
 
 	/*
-	 * These ranges belong to the clock, analog, power, system and pad
-	 * controllers, so they are also mapped by other drivers: do not
-	 * request them.
+	 * These ranges belong to the clock, analog and power controllers,
+	 * so they are also mapped by other drivers: do not request them.
 	 */
 	res = platform_get_resource_byname(pdev, IORESOURCE_MEM, name);
 	if (!res)
@@ -1246,13 +1249,11 @@ static int t7_probe(struct platform_device *pdev)
 	if (IS_ERR(t7->pwrctrl))
 		return PTR_ERR(t7->pwrctrl);
 
-	t7->sysctrl = t7_ioremap(pdev, "sysctrl");
+	t7->sysctrl = syscon_regmap_lookup_by_phandle(dev->of_node,
+						      "amlogic,sysctrl");
 	if (IS_ERR(t7->sysctrl))
-		return PTR_ERR(t7->sysctrl);
-
-	t7->padctrl = t7_ioremap(pdev, "padctrl");
-	if (IS_ERR(t7->padctrl))
-		return PTR_ERR(t7->padctrl);
+		return dev_err_probe(dev, PTR_ERR(t7->sysctrl),
+				     "system controller\n");
 
 	ret = t7_secure_regs_init(pdev, t7);
 	if (ret)

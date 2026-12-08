@@ -972,6 +972,11 @@
 				#clock-cells = <1>;
 			};
 
+			sysctrl: system-controller@10000 {
+				compatible = "amlogic,t7-sysctrl", "syscon";
+				reg = <0x0 0x10000 0x0 0x220>;
+			};
+
 			sec_ao: ao-secure@10220 {
 				compatible = "amlogic,t7-ao-secure",
 					     "amlogic,meson-gx-ao-secure",
@@ -1439,12 +1444,9 @@
 			      <0x0 0xfe380000 0x0 0x1000>,
 			      <0x0 0xfe000000 0x0 0x400>,
 			      <0x0 0xfe008000 0x0 0x400>,
-			      <0x0 0xfe00c000 0x0 0x100>,
-			      <0x0 0xfe010000 0x0 0x400>,
-			      <0x0 0xfe004000 0x0 0x400>;
+			      <0x0 0xfe00c000 0x0 0x100>;
 			reg-names = "vpu", "hdmitx_top", "hdmitx_cor",
-				    "clkctrl", "anactrl", "pwrctrl", "sysctrl",
-				    "padctrl";
+				    "clkctrl", "anactrl", "pwrctrl";
 			interrupts = <GIC_SPI 197 IRQ_TYPE_EDGE_RISING>,
 				     <GIC_SPI 204 IRQ_TYPE_LEVEL_HIGH>;
 			interrupt-names = "vsync", "hpd";
@@ -1455,6 +1457,7 @@
 					<&pwrc PWRC_T7_VI_CLK2_ID>;
 			power-domain-names = "vpu", "vi_clk1", "vi_clk2";
 			amlogic,secure-monitor = <&sm>;
+			amlogic,sysctrl = <&sysctrl>;
 			pinctrl-0 = <&hdmitx_ddc_pins>;
 			pinctrl-names = "default";
 			#sound-dai-cells = <0>;

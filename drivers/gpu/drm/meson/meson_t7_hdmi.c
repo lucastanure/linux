@@ -604,7 +604,7 @@ enum drm_mode_status meson_t7_hdmi_clock_valid(unsigned long long tmds_rate)
 
 bool meson_t7_hdmi_hpd(struct meson_t7_drm *t7)
 {
-	return readl(t7->padctrl + PADCTRL_GPIOW_I) & BIT(T7_HPD_GPIOW_BIT);
+	return top_rd(t7, HDMITX_TOP_STAT0) & HDMITX_TOP_STAT0_HPD;
 }
 
 /* Wait for the DDC engine to start, then to finish the transfer. */

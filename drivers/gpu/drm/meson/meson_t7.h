@@ -164,12 +164,9 @@ struct regmap;
 #define ANACTRL_HDMIPHY_CTRL3		(0x83 << 2)
 #define ANACTRL_HDMIPHY_CTRL5		(0x85 << 2)
 
-/* Pad controller, byte offsets */
-#define PADCTRL_GPIOW_I			(0x90 << 2)
-#define T7_HPD_GPIOW_BIT		15
-
 /* System controller, byte offsets */
 #define SYSCTRL_VPU_SECURE_REG0		(0x61 << 2)
+#define SYSCTRL_VPU_SECURE_ENC		BIT(16)
 
 #define T7_CONF_ENC_IDX			9
 
@@ -190,6 +187,8 @@ struct regmap;
 #define HDMITX_TOP_TMDS_CLK_PTTN_01	0x028
 #define HDMITX_TOP_TMDS_CLK_PTTN_23	0x02c
 #define HDMITX_TOP_TMDS_CLK_PTTN_CNTL	0x030
+#define HDMITX_TOP_STAT0		0x038
+#define HDMITX_TOP_STAT0_HPD		BIT(0)
 #define HDMITX_TOP_INFILTER		0x074
 #define HDMITX_TOP_SEC_SCRATCH		0x07c
 #define HDMITX_TOP_HS_INTR_CNTL		0x084
@@ -297,8 +296,6 @@ struct meson_t7_drm {
 	void __iomem *clkctrl;
 	void __iomem *anactrl;
 	void __iomem *pwrctrl;
-	void __iomem *sysctrl;
-	void __iomem *padctrl;
 
 	/*
 	 * The HDMI TX registers are only reachable through the secure
@@ -308,6 +305,9 @@ struct meson_t7_drm {
 	struct meson_sm_firmware *sm;
 	struct regmap *top;
 	struct regmap *cor;
+
+	/* System controller, for the VPU secure bit. */
+	struct regmap *sysctrl;
 
 	struct clk_bulk_data *clks;
 	int num_clks;

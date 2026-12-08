@@ -15,8 +15,8 @@ description:
   picture through the ENCP video encoder to the HDMI transmitter. The HDMI
   transmitter registers are only reachable through the secure monitor, so
   the node gives their physical addresses for the secure monitor calls.
-  The node also lists the clock, analog, power, system and pad controller
-  registers that the display programs.
+  The node also lists the clock, analog and power controller registers that
+  the display programs.
 
 properties:
   compatible:
@@ -30,8 +30,6 @@ properties:
       - description: clock controller registers
       - description: analog controller registers, with the HDMI PLL and PHY
       - description: power controller registers
-      - description: system controller registers
-      - description: pad controller registers, with the HPD input
 
   reg-names:
     items:
@@ -41,8 +39,6 @@ properties:
       - const: clkctrl
       - const: anactrl
       - const: pwrctrl
-      - const: sysctrl
-      - const: padctrl
 
   interrupts:
     items:
@@ -76,6 +72,12 @@ properties:
     description:
       Secure monitor that gives access to the HDMI transmitter registers.
 
+  amlogic,sysctrl:
+    $ref: /schemas/types.yaml#/definitions/phandle
+    description:
+      System controller, which holds the secure enable of the VPU video
+      encoders.
+
   "#sound-dai-cells":
     const: 0
 
@@ -89,6 +91,7 @@ required:
   - power-domains
   - power-domain-names
   - amlogic,secure-monitor
+  - amlogic,sysctrl
 
 allOf:
   - $ref: /schemas/sound/dai-common.yaml#
@@ -112,11 +115,9 @@ examples:
                   <0x0 0xfe380000 0x0 0x1000>,
                   <0x0 0xfe000000 0x0 0x400>,
                   <0x0 0xfe008000 0x0 0x400>,
-                  <0x0 0xfe00c000 0x0 0x100>,
-                  <0x0 0xfe010000 0x0 0x400>,
-                  <0x0 0xfe004000 0x0 0x400>;
+                  <0x0 0xfe00c000 0x0 0x100>;
             reg-names = "vpu", "hdmitx_top", "hdmitx_cor", "clkctrl",
-                        "anactrl", "pwrctrl", "sysctrl", "padctrl";
+                        "anactrl", "pwrctrl";
             interrupts = <GIC_SPI 197 IRQ_TYPE_EDGE_RISING>,
                          <GIC_SPI 204 IRQ_TYPE_LEVEL_HIGH>;
             interrupt-names = "vsync", "hpd";
@@ -127,6 +128,7 @@ examples:
                             <&pwrc PWRC_T7_VI_CLK2_ID>;
             power-domain-names = "vpu", "vi_clk1", "vi_clk2";
             amlogic,secure-monitor = <&sm>;
+            amlogic,sysctrl = <&sysctrl>;
             #sound-dai-cells = <0>;
         };
     };
