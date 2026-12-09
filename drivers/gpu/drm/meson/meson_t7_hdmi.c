@@ -18,7 +18,6 @@
 #define T7_TMDS_MIN_HZ		25000000ULL
 #define T7_TMDS_MAX_HZ		165000000ULL
 #define T7_VID_PLL_DIV		5
-#define T7_FCLK_DIV3_KHZ	666666
 
 /*
  * Most register values below come from the Amlogic vendor kernel. Their
@@ -137,40 +136,8 @@ static void cor_bits(struct meson_t7_drm *t7, u32 reg, u8 val, u32 shift,
 	regmap_write_bits(t7->cor, reg, mask, (val << shift) & mask);
 }
 
-#define clk_bits(t7, off, val, shift, width) \
-	t7_io_bits((t7)->clkctrl, off, val, shift, width)
-
-static void t7_vid_pll_div5(struct meson_t7_drm *t7)
-{
-	u32 r = CLKCTRL_HDMI_VID_PLL_CLK_DIV;
-
-	clk_bits(t7, r, 0, 18, 2);
-	clk_bits(t7, r, 0, 15, 1);
-	clk_bits(t7, r, 1, 24, 1);
-	clk_bits(t7, r, 0, 25, 1);
-	clk_bits(t7, r, 0, 18, 1);
-	clk_bits(t7, r, 0, 16, 2);
-	clk_bits(t7, r, 0, 15, 1);
-	clk_bits(t7, r, 0, 0, 15);
-	clk_bits(t7, r, 2, 16, 2);
-	clk_bits(t7, r, 1, 15, 1);
-	clk_bits(t7, r, 0x739c, 0, 15);
-	clk_bits(t7, r, 0, 15, 1);
-	clk_bits(t7, r, 1, 19, 1);
-}
-
 static void t7_hdmi_default_clk(struct meson_t7_drm *t7)
 {
-	writel((3 << 9) | 1, t7->clkctrl + CLKCTRL_HDMI_CLK_CTRL);
-	clk_bits(t7, CLKCTRL_HDMI_CLK_CTRL, 1, 8, 1);
-
-	writel((3 << 25) | (1 << 16) | (3 << 9) | 1,
-	       t7->clkctrl + CLKCTRL_HTX_CLK_CTRL0);
-	clk_bits(t7, CLKCTRL_HTX_CLK_CTRL0, 1, 24, 1);
-	clk_bits(t7, CLKCTRL_HTX_CLK_CTRL0, 1, 8, 1);
-
-	clk_bits(t7, CLKCTRL_VID_CLK0_CTRL, 7, 0, 3);
-
 	top_wr(t7, HDMITX_TOP_SW_RESET, 0);
 	cor_wr(t7, INTR3_MASK_IVCTX, 0xff);
 	top_wr(t7, HDMITX_TOP_SEC_SCRATCH, 1);
@@ -197,67 +164,40 @@ static void t7_hdmi_hwp_init(struct meson_t7_drm *t7)
 void meson_t7_hdmi_set_clk(struct meson_t7_drm *t7,
 			   const struct drm_display_mode *mode)
 {
-	unsigned long rate = mode->clock * 1000UL * T7_VID_PLL_DIV;
-	u32 v;
+	unsigned long pixel = mode->clock * 1000UL;
 	int ret;
 
 	mutex_lock(&t7->tx_lock);
 	t7_hdmi_hwp_init(t7);
 	mutex_unlock(&t7->tx_lock);
 
-	ret = clk_set_rate(t7->hdmi_pll, rate);
-	if (!ret)
-		ret = clk_prepare_enable(t7->hdmi_pll);
-	if (ret)
-		drm_err(&t7->drm, "HDMI PLL %lu Hz: %d\n", rate, ret);
-	else
-		t7->hdmi_pll_on = true;
+	if (t7->vid_clks_on) {
+		clk_bulk_disable_unprepare(T7_NUM_VID_CLKS, t7->vid_clks);
+		t7->vid_clks_on = false;
+	}
 
-	t7_vid_pll_div5(t7);
+	ret = clk_set_rate(t7->hdmi_pll, pixel * T7_VID_PLL_DIV);
+	if (ret) {
+		drm_err(&t7->drm, "HDMI PLL %lu Hz: %d\n",
+			pixel * T7_VID_PLL_DIV, ret);
+		return;
+	}
 
-	clk_bits(t7, CLKCTRL_VID_CLK0_CTRL, 0, 16, 3);
-	clk_bits(t7, CLKCTRL_VID_CLK0_DIV, 0, 0, 8);
-	clk_bits(t7, CLKCTRL_VID_CLK0_CTRL, 7, 0, 3);
+	ret = clk_set_rate(t7->vclk, pixel);
+	if (ret) {
+		drm_err(&t7->drm, "video clock %lu Hz: %d\n", pixel, ret);
+		return;
+	}
 
-	clk_bits(t7, CLKCTRL_VID_CLK0_DIV, 0, 12, 4);
-	clk_bits(t7, CLKCTRL_VID_CLK0_CTRL2, 1, 3, 1);
-	clk_bits(t7, CLKCTRL_ENC0_HDMI_CLK_CTRL, 0, 20, 4);
-	clk_bits(t7, CLKCTRL_VID_CLK0_CTRL2, 1, 9, 1);
-	clk_bits(t7, CLKCTRL_ENC0_HDMI_CLK_CTRL, 0, 24, 4);
-	clk_bits(t7, CLKCTRL_VID_CLK0_CTRL2, 1, 10, 1);
-	clk_bits(t7, CLKCTRL_ENC0_HDMI_CLK_CTRL, 0, 16, 4);
-	clk_bits(t7, CLKCTRL_VID_CLK0_CTRL2, 1, 5, 1);
-	clk_bits(t7, CLKCTRL_VID_CLK0_CTRL2, 1, 2, 1);
+	ret = clk_bulk_prepare_enable(T7_NUM_VID_CLKS, t7->vid_clks);
+	if (ret) {
+		drm_err(&t7->drm, "video clocks: %d\n", ret);
+		return;
+	}
+	t7->vid_clks_on = true;
 
-	clk_bits(t7, CLKCTRL_VID_CLK0_CTRL, 0, 19, 1);
-	clk_bits(t7, CLKCTRL_VID_CLK0_CTRL, 0, 16, 3);
-	clk_bits(t7, CLKCTRL_VID_CLK0_DIV, 0, 0, 8);
-	clk_bits(t7, CLKCTRL_VID_CLK0_CTRL, 1, 19, 1);
-
-	clk_bits(t7, CLKCTRL_VID_CLK0_DIV, 1, 24, 4);
-	clk_bits(t7, CLKCTRL_VID_CLK0_CTRL, 1, 19, 1);
-	v = readl(t7->clkctrl + CLKCTRL_VID_CLK0_CTRL2);
-	v |= BIT(2) | BIT(3) | BIT(5) | BIT(9) | BIT(10);
-	writel(v, t7->clkctrl + CLKCTRL_VID_CLK0_CTRL2);
-	clk_bits(t7, CLKCTRL_HTX_CLK_CTRL1, 1, 24, 1);
-	v = (readl(t7->clkctrl + CLKCTRL_VID_CLK0_DIV) >> 24) & 0xf;
-	clk_bits(t7, CLKCTRL_HDMI_CLK_CTRL, v, 20, 4);
-
-	clk_bits(t7, CLKCTRL_VID_CLK0_CTRL, 0, 16, 3);
-
-	clk_bits(t7, CLKCTRL_VIID_CLK0_DIV, 0, 12, 4);
-	clk_bits(t7, CLKCTRL_VID_CLK0_CTRL, 1, 0, 1);
-	clk_bits(t7, CLKCTRL_VID_CLK0_CTRL2, 1, 3, 1);
-
-	clk_bits(t7, CLKCTRL_VID_CLK0_CTRL2, 1, 10, 1);
-	clk_bits(t7, CLKCTRL_VID_CLK0_CTRL2, 1, 9, 1);
-	clk_bits(t7, CLKCTRL_VID_CLK0_CTRL2, 1, 5, 1);
-	writel(0, t7->clkctrl + CLKCTRL_ENC_HDMI_CLK_CTRL);
-	clk_bits(t7, CLKCTRL_ENC_HDMI_CLK_CTRL, 1, 20, 1);
-	clk_bits(t7, CLKCTRL_ENC_HDMI_CLK_CTRL, 1, 12, 1);
-	clk_bits(t7, CLKCTRL_ENC_HDMI_CLK_CTRL, 1, 4, 1);
-
-	drm_dbg(&t7->drm, "HDMI PLL %lu Hz\n", clk_get_rate(t7->hdmi_pll));
+	drm_dbg(&t7->drm, "HDMI PLL %lu Hz, video clock %lu Hz\n",
+		clk_get_rate(t7->hdmi_pll), clk_get_rate(t7->vclk));
 }
 
 static void t7_cor_pulse(struct meson_t7_drm *t7, u32 reg, u32 bit)
@@ -370,23 +310,22 @@ void meson_t7_hdmi_audio_mute(struct meson_t7_drm *t7, bool mute)
 void meson_t7_hdmi_audio_set(struct meson_t7_drm *t7)
 {
 	const struct t7_hdmi_audio *a = &t7->audio;
+	unsigned long parent, min_rate;
 	unsigned int n, cts, div, lanes, i;
+	int ret;
 
-	/*
-	 * The TX measures CTS itself (FREQ_SVAL is 0); only N is programmed.
-	 * The audio master clock is fclk_div3 divided down to at least
-	 * 768 * fs, as the vendor kernel does: it only has to be fast enough
-	 * to sample the I2S input, so it does not need to be exact.
-	 */
 	drm_hdmi_acr_get_n_cts(a->tmds_rate, a->rate, &n, &cts);
-	div = T7_FCLK_DIV3_KHZ / (768 * (a->rate / 1000));
+	min_rate = 768UL * a->rate;
+	parent = clk_get_rate(clk_get_parent(clk_get_parent(t7->hdmitx_aud)));
+	div = max(parent / min_rate, 1UL);
+	ret = clk_set_rate(t7->hdmitx_aud, DIV_ROUND_UP(parent, div));
+	if (ret)
+		drm_err(&t7->drm, "audio clock: %d\n", ret);
 	lanes = GENMASK(DIV_ROUND_UP(a->channels, 2) - 1, 0);
 
 	mutex_lock(&t7->tx_lock);
 
 	cor_bits(t7, AIP_RST_IVCTX, 1, 0, 1);
-	clk_bits(t7, CLKCTRL_HTX_CLK_CTRL1, (2 << 9) | BIT(8) | (div - 1),
-		 0, 11);
 	cor_bits(t7, SPDIF_SSMPL2_IVCTX, 0, 5, 1);
 	top_wr(t7, HDMITX_TOP_CLK_CNTL,
 	       top_rd(t7, HDMITX_TOP_CLK_CNTL) & ~HDMITX_TOP_CLK_AUD_MCLK_SPDIF);
@@ -431,9 +370,9 @@ int meson_t7_hdmi_phy_on(struct meson_t7_drm *t7)
 void meson_t7_hdmi_disable(struct meson_t7_drm *t7)
 {
 	phy_power_off(t7->phy);
-	if (t7->hdmi_pll_on) {
-		clk_disable_unprepare(t7->hdmi_pll);
-		t7->hdmi_pll_on = false;
+	if (t7->vid_clks_on) {
+		clk_bulk_disable_unprepare(T7_NUM_VID_CLKS, t7->vid_clks);
+		t7->vid_clks_on = false;
 	}
 }
 

@@ -139,18 +139,6 @@ struct regmap;
 #define VPU_HDMI_DITH_CNTL		0x27fc
 
 /* Clock controller, byte offsets */
-#define CLKCTRL_VID_CLK0_CTRL		(0x30 << 2)
-#define CLKCTRL_VID_CLK0_CTRL2		(0x31 << 2)
-#define CLKCTRL_VID_CLK0_DIV		(0x32 << 2)
-#define CLKCTRL_VIID_CLK0_DIV		(0x33 << 2)
-#define CLKCTRL_ENC0_HDMI_CLK_CTRL	(0x35 << 2)
-#define CLKCTRL_ENC_HDMI_CLK_CTRL	(0x37 << 2)
-#define CLKCTRL_HDMI_CLK_CTRL		(0x38 << 2)
-#define CLKCTRL_VPU_CLK_CTRL		(0x3a << 2)
-#define CLKCTRL_VAPBCLK_CTRL		(0x3f << 2)
-#define CLKCTRL_HTX_CLK_CTRL0		(0x47 << 2)
-#define CLKCTRL_HTX_CLK_CTRL1		(0x48 << 2)
-#define CLKCTRL_HDMI_VID_PLL_CLK_DIV	(0x81 << 2)
 
 /* System controller, byte offsets */
 #define SYSCTRL_VPU_SECURE_REG0		(0x61 << 2)
@@ -273,12 +261,13 @@ struct t7_hdmi_audio {
 	bool output_on;
 };
 
+#define T7_NUM_VID_CLKS	5
+
 struct meson_t7_drm {
 	struct drm_device drm;
 	struct device *dev;
 
 	void __iomem *vpu;
-	void __iomem *clkctrl;
 	struct phy *phy;
 
 	/*
@@ -294,7 +283,10 @@ struct meson_t7_drm {
 	struct regmap *sysctrl;
 
 	struct clk *hdmi_pll;
-	bool hdmi_pll_on;
+	struct clk *vclk;
+	struct clk *hdmitx_aud;
+	struct clk_bulk_data vid_clks[T7_NUM_VID_CLKS];
+	bool vid_clks_on;
 	int vsync_irq;
 	int hpd_irq;
 	struct delayed_work hpd_work;
@@ -349,16 +341,6 @@ static inline void t7_vpu_bits(struct meson_t7_drm *t7, u32 reg, u32 val,
 
 	v = (v & ~mask) | ((val << shift) & mask);
 	t7_vpu_write(t7, reg, v);
-}
-
-static inline void t7_io_bits(void __iomem *base, u32 off, u32 val,
-			      u32 shift, u32 width)
-{
-	u32 mask = GENMASK(shift + width - 1, shift);
-	u32 v = readl(base + off);
-
-	v = (v & ~mask) | ((val << shift) & mask);
-	writel(v, base + off);
 }
 
 int meson_t7_hdmi_regmaps_init(struct meson_t7_drm *t7, phys_addr_t top,

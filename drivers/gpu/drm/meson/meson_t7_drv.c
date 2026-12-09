@@ -204,31 +204,6 @@ static void t7_osd_apply(struct meson_t7_drm *t7, bool two_step)
 	}
 }
 
-static void t7_vpu_clk_init(struct meson_t7_drm *t7)
-{
-	u32 v;
-
-	v = readl(t7->clkctrl + CLKCTRL_VPU_CLK_CTRL);
-	if (!(v & BIT(8))) {
-		v &= ~(BIT(31) | GENMASK(11, 0));
-		writel(v, t7->clkctrl + CLKCTRL_VPU_CLK_CTRL);
-		v |= (0 << 9) | 0;
-		writel(v, t7->clkctrl + CLKCTRL_VPU_CLK_CTRL);
-		v |= BIT(8);
-		writel(v, t7->clkctrl + CLKCTRL_VPU_CLK_CTRL);
-	}
-
-	v = readl(t7->clkctrl + CLKCTRL_VAPBCLK_CTRL);
-	if (!(v & BIT(8))) {
-		v &= ~(BIT(31) | GENMASK(11, 0));
-		v |= (0 << 9) | 1;
-		writel(v, t7->clkctrl + CLKCTRL_VAPBCLK_CTRL);
-		v |= BIT(8);
-		writel(v, t7->clkctrl + CLKCTRL_VAPBCLK_CTRL);
-	}
-	usleep_range(10, 20);
-}
-
 static void t7_osd_matrix_set(struct meson_t7_drm *t7, bool limited)
 {
 	u32 gain = limited ? 876 : 1024;
@@ -1149,29 +1124,15 @@ static irqreturn_t t7_hpd_irq(int irq, void *arg)
 	return IRQ_HANDLED;
 }
 
+static const char * const t7_clks[] = {
+	"vpu_intr", "hdmitx_apb", "vpu", "vapb",
+	"hdmitx_sys", "hdmitx_prif", "hdmitx_200m",
+};
+
 static void t7_hw_init(struct meson_t7_drm *t7)
 {
-	t7_vpu_clk_init(t7);
 	t7_vpp_init(t7);
 	meson_t7_hdmi_init(t7);
-}
-
-static void __iomem *t7_ioremap(struct platform_device *pdev,
-				const char *name)
-{
-	struct resource *res;
-	void __iomem *base;
-
-	/*
-	 * These ranges belong to the clock, analog and power controllers,
-	 * so they are also mapped by other drivers: do not request them.
-	 */
-	res = platform_get_resource_byname(pdev, IORESOURCE_MEM, name);
-	if (!res)
-		return IOMEM_ERR_PTR(-EINVAL);
-
-	base = devm_ioremap(&pdev->dev, res->start, resource_size(res));
-	return base ?: IOMEM_ERR_PTR(-ENOMEM);
 }
 
 static int t7_secure_regs_init(struct platform_device *pdev,
@@ -1216,6 +1177,7 @@ static int t7_probe(struct platform_device *pdev)
 	struct dev_pm_domain_list *pd_list;
 	struct clk *clk;
 	struct meson_t7_drm *t7;
+	unsigned int i;
 	int ret;
 
 	t7 = devm_drm_dev_alloc(dev, &t7_drm_driver, struct meson_t7_drm, drm);
@@ -1239,10 +1201,6 @@ static int t7_probe(struct platform_device *pdev)
 	t7->vpu = devm_platform_ioremap_resource_byname(pdev, "vpu");
 	if (IS_ERR(t7->vpu))
 		return PTR_ERR(t7->vpu);
-
-	t7->clkctrl = t7_ioremap(pdev, "clkctrl");
-	if (IS_ERR(t7->clkctrl))
-		return PTR_ERR(t7->clkctrl);
 
 	t7->phy = devm_phy_get(dev, "hdmi");
 	if (IS_ERR(t7->phy))
@@ -1287,17 +1245,34 @@ static int t7_probe(struct platform_device *pdev)
 	if (ret)
 		return ret;
 
-	clk = devm_clk_get_enabled(dev, "vpu_intr");
-	if (IS_ERR(clk))
-		return dev_err_probe(dev, PTR_ERR(clk), "VPU interrupt clock\n");
-
-	clk = devm_clk_get_enabled(dev, "hdmitx_apb");
-	if (IS_ERR(clk))
-		return dev_err_probe(dev, PTR_ERR(clk), "HDMI TX APB clock\n");
+	for (i = 0; i < ARRAY_SIZE(t7_clks); i++) {
+		clk = devm_clk_get_enabled(dev, t7_clks[i]);
+		if (IS_ERR(clk))
+			return dev_err_probe(dev, PTR_ERR(clk), "clock %s\n",
+					     t7_clks[i]);
+	}
 
 	t7->hdmi_pll = devm_clk_get(dev, "hdmi_pll");
 	if (IS_ERR(t7->hdmi_pll))
 		return dev_err_probe(dev, PTR_ERR(t7->hdmi_pll), "HDMI PLL\n");
+
+	t7->vclk = devm_clk_get(dev, "vclk");
+	if (IS_ERR(t7->vclk))
+		return dev_err_probe(dev, PTR_ERR(t7->vclk), "video clock\n");
+
+	t7->hdmitx_aud = devm_clk_get_enabled(dev, "hdmitx_aud");
+	if (IS_ERR(t7->hdmitx_aud))
+		return dev_err_probe(dev, PTR_ERR(t7->hdmitx_aud),
+				     "HDMI TX audio clock\n");
+
+	t7->vid_clks[0].id = "cts_encp";
+	t7->vid_clks[1].id = "cts_encl";
+	t7->vid_clks[2].id = "hdmi_tx";
+	t7->vid_clks[3].id = "hdmi_tx_fe";
+	t7->vid_clks[4].id = "hdmi_tx_pnx";
+	ret = devm_clk_bulk_get(dev, T7_NUM_VID_CLKS, t7->vid_clks);
+	if (ret)
+		return dev_err_probe(dev, ret, "video clocks\n");
 
 	t7_hw_init(t7);
 
