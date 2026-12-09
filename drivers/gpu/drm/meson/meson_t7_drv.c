@@ -1214,6 +1214,7 @@ static int t7_probe(struct platform_device *pdev)
 		.pd_flags = PD_FLAG_DEV_LINK_ON,
 	};
 	struct dev_pm_domain_list *pd_list;
+	struct clk *clk;
 	struct meson_t7_drm *t7;
 	int ret;
 
@@ -1242,10 +1243,6 @@ static int t7_probe(struct platform_device *pdev)
 	t7->clkctrl = t7_ioremap(pdev, "clkctrl");
 	if (IS_ERR(t7->clkctrl))
 		return PTR_ERR(t7->clkctrl);
-
-	t7->anactrl = t7_ioremap(pdev, "anactrl");
-	if (IS_ERR(t7->anactrl))
-		return PTR_ERR(t7->anactrl);
 
 	t7->phy = devm_phy_get(dev, "hdmi");
 	if (IS_ERR(t7->phy))
@@ -1290,9 +1287,17 @@ static int t7_probe(struct platform_device *pdev)
 	if (ret)
 		return ret;
 
-	t7->num_clks = devm_clk_bulk_get_all_enabled(dev, &t7->clks);
-	if (t7->num_clks < 0)
-		return dev_err_probe(dev, t7->num_clks, "clocks\n");
+	clk = devm_clk_get_enabled(dev, "vpu_intr");
+	if (IS_ERR(clk))
+		return dev_err_probe(dev, PTR_ERR(clk), "VPU interrupt clock\n");
+
+	clk = devm_clk_get_enabled(dev, "hdmitx_apb");
+	if (IS_ERR(clk))
+		return dev_err_probe(dev, PTR_ERR(clk), "HDMI TX APB clock\n");
+
+	t7->hdmi_pll = devm_clk_get(dev, "hdmi_pll");
+	if (IS_ERR(t7->hdmi_pll))
+		return dev_err_probe(dev, PTR_ERR(t7->hdmi_pll), "HDMI PLL\n");
 
 	t7_hw_init(t7);
 

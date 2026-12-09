@@ -28,7 +28,6 @@ properties:
       - description: HDMI transmitter top registers
       - description: HDMI transmitter core registers
       - description: clock controller registers
-      - description: analog controller registers, with the HDMI PLL
 
   reg-names:
     items:
@@ -36,7 +35,6 @@ properties:
       - const: hdmitx_top
       - const: hdmitx_cor
       - const: clkctrl
-      - const: anactrl
 
   interrupts:
     items:
@@ -52,6 +50,13 @@ properties:
     items:
       - description: VPU interrupt bus clock
       - description: HDMI transmitter APB clock
+      - description: HDMI PLL, five times the pixel clock
+
+  clock-names:
+    items:
+      - const: vpu_intr
+      - const: hdmitx_apb
+      - const: hdmi_pll
 
   power-domains:
     items:
@@ -92,6 +97,7 @@ required:
   - interrupts
   - interrupt-names
   - clocks
+  - clock-names
   - power-domains
   - power-domain-names
   - phys
@@ -107,6 +113,7 @@ unevaluatedProperties: false
 examples:
   - |
     #include <dt-bindings/clock/amlogic,t7-peripherals-clkc.h>
+    #include <dt-bindings/clock/amlogic,t7-pll-clkc.h>
     #include <dt-bindings/interrupt-controller/arm-gic.h>
     #include <dt-bindings/power/amlogic,t7-pwrc.h>
 
@@ -119,15 +126,15 @@ examples:
             reg = <0x0 0xff000000 0x0 0x40000>,
                   <0x0 0xfe300000 0x0 0x100>,
                   <0x0 0xfe380000 0x0 0x1000>,
-                  <0x0 0xfe000000 0x0 0x400>,
-                  <0x0 0xfe008000 0x0 0x400>;
-            reg-names = "vpu", "hdmitx_top", "hdmitx_cor", "clkctrl",
-                        "anactrl";
+                  <0x0 0xfe000000 0x0 0x400>;
+            reg-names = "vpu", "hdmitx_top", "hdmitx_cor", "clkctrl";
             interrupts = <GIC_SPI 197 IRQ_TYPE_EDGE_RISING>,
                          <GIC_SPI 204 IRQ_TYPE_LEVEL_HIGH>;
             interrupt-names = "vsync", "hpd";
             clocks = <&clkc_periphs CLKID_SYS_VPU_INTR>,
-                     <&clkc_periphs CLKID_SYS_HDMITX_APB>;
+                     <&clkc_periphs CLKID_SYS_HDMITX_APB>,
+                     <&hdmi CLKID_HDMI_PLL>;
+            clock-names = "vpu_intr", "hdmitx_apb", "hdmi_pll";
             power-domains = <&pwrc PWRC_T7_VPU_HDMI_ID>,
                             <&pwrc PWRC_T7_VI_CLK1_ID>,
                             <&pwrc PWRC_T7_VI_CLK2_ID>;

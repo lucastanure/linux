@@ -3,7 +3,7 @@
 #include <linux/delay.h>
 #include <linux/device.h>
 #include <linux/firmware/meson/meson_sm.h>
-#include <linux/math64.h>
+#include <linux/clk.h>
 #include <linux/mutex.h>
 #include <linux/phy/phy.h>
 #include <linux/regmap.h>
@@ -15,9 +15,9 @@
 
 #include "meson_t7.h"
 
-#define T7_HPLL_MIN_KHZ		3000000
-#define T7_HPLL_MAX_KHZ		6000000
-#define T7_PIXCLK_MAX_KHZ	165000
+#define T7_TMDS_MIN_HZ		25000000ULL
+#define T7_TMDS_MAX_HZ		165000000ULL
+#define T7_VID_PLL_DIV		5
 #define T7_FCLK_DIV3_KHZ	666666
 
 /*
@@ -139,132 +139,6 @@ static void cor_bits(struct meson_t7_drm *t7, u32 reg, u8 val, u32 shift,
 
 #define clk_bits(t7, off, val, shift, width) \
 	t7_io_bits((t7)->clkctrl, off, val, shift, width)
-#define ana_bits(t7, off, val, shift, width) \
-	t7_io_bits((t7)->anactrl, off, val, shift, width)
-
-static void ana_wr(struct meson_t7_drm *t7, u32 off, u32 val)
-{
-	writel(val, t7->anactrl + off);
-}
-
-static u32 ana_rd(struct meson_t7_drm *t7, u32 off)
-{
-	return readl(t7->anactrl + off);
-}
-
-struct t7_hdmi_clk {
-	u32 hpll_khz;
-	u32 od1, od2, od3;
-};
-
-static bool t7_hdmi_calc_clk(u32 pixclk_khz, struct t7_hdmi_clk *c)
-{
-	static const u8 od[][3] = {
-		{ 2, 1, 2 }, { 4, 1, 2 }, { 4, 2, 2 }, { 4, 4, 2 }, { 8, 4, 2 },
-		{ 8, 4, 4 },
-	};
-	unsigned int i;
-
-	if (!pixclk_khz || pixclk_khz > T7_PIXCLK_MAX_KHZ)
-		return false;
-
-	for (i = 0; i < ARRAY_SIZE(od); i++) {
-		u64 p = od[i][0] * od[i][1] * od[i][2];
-		u64 hpll = (u64)pixclk_khz * 5 * p;
-
-		if (hpll < T7_HPLL_MIN_KHZ)
-			continue;
-		if (hpll > T7_HPLL_MAX_KHZ)
-			return false;
-		c->hpll_khz = hpll;
-		c->od1 = od[i][0];
-		c->od2 = od[i][1];
-		c->od3 = od[i][2];
-		return true;
-	}
-	return false;
-}
-
-/*
- * Not a plain poll: as in the vendor kernel, the PLL is reset again after
- * each failed lock check.
- */
-static bool t7_hpll_wait_lock(struct meson_t7_drm *t7)
-{
-	int cnt = 10;
-
-	while (cnt--) {
-		usleep_range(50, 60);
-		if (((ana_rd(t7, ANACTRL_HDMIPLL_CTRL0) >> 30) & 3) == 3)
-			return true;
-		ana_bits(t7, ANACTRL_HDMIPLL_CTRL0, 1, 29, 1);
-		ana_bits(t7, ANACTRL_HDMIPLL_CTRL0, 0, 29, 1);
-	}
-	return false;
-}
-
-static bool t7_hpll_set_5940(struct meson_t7_drm *t7, u32 m, u32 frac,
-			     u32 ctrl3, u32 ctrl6)
-{
-	ana_wr(t7, ANACTRL_HDMIPLL_CTRL0, 0x0b3a0400 | (m & 0xff));
-	ana_bits(t7, ANACTRL_HDMIPLL_CTRL0, 3, 28, 2);
-	ana_wr(t7, ANACTRL_HDMIPLL_CTRL1, frac);
-	ana_wr(t7, ANACTRL_HDMIPLL_CTRL2, 0);
-	ana_wr(t7, ANACTRL_HDMIPLL_CTRL3, ctrl3);
-	ana_wr(t7, ANACTRL_HDMIPLL_CTRL4, 0x65771290);
-	ana_wr(t7, ANACTRL_HDMIPLL_CTRL5, 0x3927200a);
-	ana_wr(t7, ANACTRL_HDMIPLL_CTRL6, ctrl6);
-	ana_bits(t7, ANACTRL_HDMIPLL_CTRL0, 0, 29, 1);
-	return t7_hpll_wait_lock(t7);
-}
-
-static bool t7_hpll_set_auto(struct meson_t7_drm *t7, u32 clk)
-{
-	u32 q = clk / 24000;
-	u32 rem = clk - q * 24000;
-
-	if (rem) {
-		u32 r1 = rem / 16;
-		u32 r2 = rem - r1 * 16;
-
-		r1 = r1 * (1 << 17) / 1500;
-		r2 = r2 * (1 << 13) / 1500;
-		rem = r1 + r2;
-	}
-
-	ana_wr(t7, ANACTRL_HDMIPLL_CTRL0, 0x3b000400 | (q & 0x1ff));
-	ana_bits(t7, ANACTRL_HDMIPLL_CTRL0, 3, 28, 2);
-	ana_wr(t7, ANACTRL_HDMIPLL_CTRL1, rem);
-	ana_wr(t7, ANACTRL_HDMIPLL_CTRL2, 0);
-	ana_wr(t7, ANACTRL_HDMIPLL_CTRL3, 0x6a685c00);
-	ana_wr(t7, ANACTRL_HDMIPLL_CTRL4, 0x33771290);
-	ana_wr(t7, ANACTRL_HDMIPLL_CTRL5, 0x3927200a);
-	ana_wr(t7, ANACTRL_HDMIPLL_CTRL6, 0x55540000);
-	ana_bits(t7, ANACTRL_HDMIPLL_CTRL0, 0, 29, 1);
-	return t7_hpll_wait_lock(t7);
-}
-
-static void t7_hpll_set(struct meson_t7_drm *t7, u32 clk)
-{
-	bool ok;
-
-	if (clk == 5940000) {
-		ok = t7_hpll_set_5940(t7, 0xf7, 0x10000, 0x6a68dc00, 0x56540000) ||
-		     t7_hpll_set_5940(t7, 0x7b, 0x18000, 0xea68dc00, 0x56540000) ||
-		     t7_hpll_set_5940(t7, 0x7b, 0x18000, 0xea68dc00, 0x55540000);
-	} else {
-		ok = t7_hpll_set_auto(t7, clk);
-	}
-
-	if (!ok)
-		drm_err(&t7->drm, "HDMI PLL %u kHz not locked, ctrl0 %08x\n",
-			clk, ana_rd(t7, ANACTRL_HDMIPLL_CTRL0));
-}
-
-static u32 t7_od_enc(u32 od)
-{
-	return od == 8 ? 3 : od == 4 ? 2 : od == 2 ? 1 : 0;
-}
 
 static void t7_vid_pll_div5(struct meson_t7_drm *t7)
 {
@@ -323,22 +197,21 @@ static void t7_hdmi_hwp_init(struct meson_t7_drm *t7)
 void meson_t7_hdmi_set_clk(struct meson_t7_drm *t7,
 			   const struct drm_display_mode *mode)
 {
-	struct t7_hdmi_clk c;
+	unsigned long rate = mode->clock * 1000UL * T7_VID_PLL_DIV;
 	u32 v;
-
-	if (!t7_hdmi_calc_clk(mode->clock, &c)) {
-		drm_err(&t7->drm, "no clock setting for %d kHz\n", mode->clock);
-		return;
-	}
+	int ret;
 
 	mutex_lock(&t7->tx_lock);
 	t7_hdmi_hwp_init(t7);
 	mutex_unlock(&t7->tx_lock);
 
-	t7_hpll_set(t7, c.hpll_khz);
-	ana_bits(t7, ANACTRL_HDMIPLL_CTRL0, t7_od_enc(c.od1), 16, 2);
-	ana_bits(t7, ANACTRL_HDMIPLL_CTRL0, t7_od_enc(c.od2), 18, 2);
-	ana_bits(t7, ANACTRL_HDMIPLL_CTRL0, t7_od_enc(c.od3), 20, 2);
+	ret = clk_set_rate(t7->hdmi_pll, rate);
+	if (!ret)
+		ret = clk_prepare_enable(t7->hdmi_pll);
+	if (ret)
+		drm_err(&t7->drm, "HDMI PLL %lu Hz: %d\n", rate, ret);
+	else
+		t7->hdmi_pll_on = true;
 
 	t7_vid_pll_div5(t7);
 
@@ -384,9 +257,7 @@ void meson_t7_hdmi_set_clk(struct meson_t7_drm *t7,
 	clk_bits(t7, CLKCTRL_ENC_HDMI_CLK_CTRL, 1, 12, 1);
 	clk_bits(t7, CLKCTRL_ENC_HDMI_CLK_CTRL, 1, 4, 1);
 
-	drm_dbg(&t7->drm, "hpll %u kHz od %u/%u/%u ctrl0 %08x\n",
-		c.hpll_khz, c.od1, c.od2, c.od3,
-		ana_rd(t7, ANACTRL_HDMIPLL_CTRL0));
+	drm_dbg(&t7->drm, "HDMI PLL %lu Hz\n", clk_get_rate(t7->hdmi_pll));
 }
 
 static void t7_cor_pulse(struct meson_t7_drm *t7, u32 reg, u32 bit)
@@ -560,15 +431,15 @@ int meson_t7_hdmi_phy_on(struct meson_t7_drm *t7)
 void meson_t7_hdmi_disable(struct meson_t7_drm *t7)
 {
 	phy_power_off(t7->phy);
-	ana_wr(t7, ANACTRL_HDMIPLL_CTRL0, 0);
+	if (t7->hdmi_pll_on) {
+		clk_disable_unprepare(t7->hdmi_pll);
+		t7->hdmi_pll_on = false;
+	}
 }
 
 enum drm_mode_status meson_t7_hdmi_clock_valid(unsigned long long tmds_rate)
 {
-	struct t7_hdmi_clk c;
-
-	if (tmds_rate % 1000 ||
-	    !t7_hdmi_calc_clk(div_u64(tmds_rate, 1000), &c))
+	if (tmds_rate < T7_TMDS_MIN_HZ || tmds_rate > T7_TMDS_MAX_HZ)
 		return MODE_CLOCK_RANGE;
 
 	return MODE_OK;

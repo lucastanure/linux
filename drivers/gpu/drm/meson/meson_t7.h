@@ -152,15 +152,6 @@ struct regmap;
 #define CLKCTRL_HTX_CLK_CTRL1		(0x48 << 2)
 #define CLKCTRL_HDMI_VID_PLL_CLK_DIV	(0x81 << 2)
 
-/* Analog controller, byte offsets */
-#define ANACTRL_HDMIPLL_CTRL0		(0x70 << 2)
-#define ANACTRL_HDMIPLL_CTRL1		(0x71 << 2)
-#define ANACTRL_HDMIPLL_CTRL2		(0x72 << 2)
-#define ANACTRL_HDMIPLL_CTRL3		(0x73 << 2)
-#define ANACTRL_HDMIPLL_CTRL4		(0x74 << 2)
-#define ANACTRL_HDMIPLL_CTRL5		(0x75 << 2)
-#define ANACTRL_HDMIPLL_CTRL6		(0x76 << 2)
-
 /* System controller, byte offsets */
 #define SYSCTRL_VPU_SECURE_REG0		(0x61 << 2)
 #define SYSCTRL_VPU_SECURE_ENC		BIT(16)
@@ -288,7 +279,6 @@ struct meson_t7_drm {
 
 	void __iomem *vpu;
 	void __iomem *clkctrl;
-	void __iomem *anactrl;
 	struct phy *phy;
 
 	/*
@@ -303,8 +293,8 @@ struct meson_t7_drm {
 	/* System controller, for the VPU secure bit. */
 	struct regmap *sysctrl;
 
-	struct clk_bulk_data *clks;
-	int num_clks;
+	struct clk *hdmi_pll;
+	bool hdmi_pll_on;
 	int vsync_irq;
 	int hpd_irq;
 	struct delayed_work hpd_work;
