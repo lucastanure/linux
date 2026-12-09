@@ -167,9 +167,6 @@ struct regmap;
 
 #define T7_CONF_ENC_IDX			9
 
-/* Power controller, byte offsets */
-#define PWRCTRL_MEM_PD11		(0x1b << 2)
-
 /* HDMI TX top, 32-bit registers reached through the secure monitor */
 #define HDMITX_TOP_SW_RESET		0x000
 #define HDMITX_TOP_CLK_CNTL		0x004
@@ -292,7 +289,6 @@ struct meson_t7_drm {
 	void __iomem *vpu;
 	void __iomem *clkctrl;
 	void __iomem *anactrl;
-	void __iomem *pwrctrl;
 	struct phy *phy;
 
 	/*

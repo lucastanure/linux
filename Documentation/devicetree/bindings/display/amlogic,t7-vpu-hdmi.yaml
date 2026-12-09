@@ -28,8 +28,7 @@ properties:
       - description: HDMI transmitter top registers
       - description: HDMI transmitter core registers
       - description: clock controller registers
-      - description: analog controller registers, with the HDMI PLL and PHY
-      - description: power controller registers
+      - description: analog controller registers, with the HDMI PLL
 
   reg-names:
     items:
@@ -38,7 +37,6 @@ properties:
       - const: hdmitx_cor
       - const: clkctrl
       - const: anactrl
-      - const: pwrctrl
 
   interrupts:
     items:
@@ -122,10 +120,9 @@ examples:
                   <0x0 0xfe300000 0x0 0x100>,
                   <0x0 0xfe380000 0x0 0x1000>,
                   <0x0 0xfe000000 0x0 0x400>,
-                  <0x0 0xfe008000 0x0 0x400>,
-                  <0x0 0xfe00c000 0x0 0x100>;
+                  <0x0 0xfe008000 0x0 0x400>;
             reg-names = "vpu", "hdmitx_top", "hdmitx_cor", "clkctrl",
-                        "anactrl", "pwrctrl";
+                        "anactrl";
             interrupts = <GIC_SPI 197 IRQ_TYPE_EDGE_RISING>,
                          <GIC_SPI 204 IRQ_TYPE_LEVEL_HIGH>;
             interrupt-names = "vsync", "hpd";

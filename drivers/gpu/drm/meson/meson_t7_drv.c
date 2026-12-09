@@ -1247,10 +1247,6 @@ static int t7_probe(struct platform_device *pdev)
 	if (IS_ERR(t7->anactrl))
 		return PTR_ERR(t7->anactrl);
 
-	t7->pwrctrl = t7_ioremap(pdev, "pwrctrl");
-	if (IS_ERR(t7->pwrctrl))
-		return PTR_ERR(t7->pwrctrl);
-
 	t7->phy = devm_phy_get(dev, "hdmi");
 	if (IS_ERR(t7->phy))
 		return dev_err_probe(dev, PTR_ERR(t7->phy), "HDMI PHY\n");

@@ -297,9 +297,6 @@ static void t7_hdmi_default_clk(struct meson_t7_drm *t7)
 
 	clk_bits(t7, CLKCTRL_VID_CLK0_CTRL, 7, 0, 3);
 
-	/* Power up the HDMI TX memories. */
-	t7_io_bits(t7->pwrctrl, PWRCTRL_MEM_PD11, 0, 8, 8);
-
 	top_wr(t7, HDMITX_TOP_SW_RESET, 0);
 	cor_wr(t7, INTR3_MASK_IVCTX, 0xff);
 	top_wr(t7, HDMITX_TOP_SEC_SCRATCH, 1);
