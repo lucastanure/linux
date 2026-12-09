@@ -962,6 +962,12 @@
 				#clock-cells = <1>;
 			};
 
+			hdmi_tx_phy: phy@8200 {
+				compatible = "amlogic,t7-hdmi-tx-phy";
+				reg = <0x0 0x8200 0x0 0x18>;
+				#phy-cells = <0>;
+			};
+
 			mclk: clock-controller@8300 {
 				compatible = "amlogic,t7-mclk-pll";
 				reg = <0x0 0x8300 0x0 0x18>;
@@ -1456,6 +1462,8 @@
 					<&pwrc PWRC_T7_VI_CLK1_ID>,
 					<&pwrc PWRC_T7_VI_CLK2_ID>;
 			power-domain-names = "vpu", "vi_clk1", "vi_clk2";
+			phys = <&hdmi_tx_phy>;
+			phy-names = "hdmi";
 			amlogic,secure-monitor = <&sm>;
 			amlogic,sysctrl = <&sysctrl>;
 			pinctrl-0 = <&hdmitx_ddc_pins>;

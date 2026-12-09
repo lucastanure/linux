@@ -10,6 +10,7 @@
 #include <linux/module.h>
 #include <linux/of.h>
 #include <linux/of_platform.h>
+#include <linux/phy/phy.h>
 #include <linux/platform_device.h>
 #include <linux/pm_domain.h>
 #include <linux/pm_runtime.h>
@@ -578,7 +579,8 @@ static void t7_crtc_atomic_enable(struct drm_crtc *crtc,
 		     1 | (hsel << 2) | (vsel << 3) | (3 << 16));
 
 	t7_vpu_write(t7, ENCP_VIDEO_EN, 1);
-	meson_t7_hdmi_phy_on(t7, m);
+	if (meson_t7_hdmi_phy_on(t7))
+		drm_err(&t7->drm, "HDMI PHY power on failed\n");
 
 	drm_crtc_vblank_on(crtc);
 }
@@ -1248,6 +1250,10 @@ static int t7_probe(struct platform_device *pdev)
 	t7->pwrctrl = t7_ioremap(pdev, "pwrctrl");
 	if (IS_ERR(t7->pwrctrl))
 		return PTR_ERR(t7->pwrctrl);
+
+	t7->phy = devm_phy_get(dev, "hdmi");
+	if (IS_ERR(t7->phy))
+		return dev_err_probe(dev, PTR_ERR(t7->phy), "HDMI PHY\n");
 
 	t7->sysctrl = syscon_regmap_lookup_by_phandle(dev->of_node,
 						      "amlogic,sysctrl");

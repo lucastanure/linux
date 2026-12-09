@@ -5,6 +5,7 @@
 #include <linux/firmware/meson/meson_sm.h>
 #include <linux/math64.h>
 #include <linux/mutex.h>
+#include <linux/phy/phy.h>
 #include <linux/regmap.h>
 
 #include <drm/display/drm_hdmi_helper.h>
@@ -554,40 +555,14 @@ void meson_t7_hdmi_audio_set(struct meson_t7_drm *t7)
 		a->rate, a->channels, n, cts, a->tmds_rate);
 }
 
-void meson_t7_hdmi_phy_on(struct meson_t7_drm *t7,
-			  const struct drm_display_mode *mode)
+int meson_t7_hdmi_phy_on(struct meson_t7_drm *t7)
 {
-	int i;
-
-	ana_wr(t7, ANACTRL_HDMIPHY_CTRL0, 0);
-	ana_bits(t7, ANACTRL_HDMIPHY_CTRL1, 0x0390, 16, 16);
-	ana_bits(t7, ANACTRL_HDMIPHY_CTRL1, 0, 0, 4);
-	for (i = 0; i < 2; i++) {
-		ana_bits(t7, ANACTRL_HDMIPHY_CTRL1, 0xf, 0, 4);
-		usleep_range(2000, 2500);
-		ana_bits(t7, ANACTRL_HDMIPHY_CTRL1, 0xe, 0, 4);
-		usleep_range(2000, 2500);
-	}
-
-	ana_wr(t7, ANACTRL_HDMIPHY_CTRL5, 0x3);
-	ana_wr(t7, ANACTRL_HDMIPHY_CTRL0, 0x33eb4252);
-	ana_wr(t7, ANACTRL_HDMIPHY_CTRL3, 0x2ab0ff3b);
-
-	drm_dbg(&t7->drm, "phy ctrl0 %08x ctrl1 %08x pll %08x\n",
-		ana_rd(t7, ANACTRL_HDMIPHY_CTRL0),
-		ana_rd(t7, ANACTRL_HDMIPHY_CTRL1),
-		ana_rd(t7, ANACTRL_HDMIPLL_CTRL0));
+	return phy_power_on(t7->phy);
 }
 
-/*
- * The HDMI PLL is read-only in the clock driver (as on the G12A), so the
- * display switches it off itself.
- */
 void meson_t7_hdmi_disable(struct meson_t7_drm *t7)
 {
-	ana_wr(t7, ANACTRL_HDMIPHY_CTRL0, 0);
-	ana_wr(t7, ANACTRL_HDMIPHY_CTRL3, 0);
-	ana_wr(t7, ANACTRL_HDMIPHY_CTRL5, 0);
+	phy_power_off(t7->phy);
 	ana_wr(t7, ANACTRL_HDMIPLL_CTRL0, 0);
 }
 

@@ -67,6 +67,12 @@ properties:
       - const: vi_clk1
       - const: vi_clk2
 
+  phys:
+    maxItems: 1
+
+  phy-names:
+    const: hdmi
+
   amlogic,secure-monitor:
     $ref: /schemas/types.yaml#/definitions/phandle
     description:
@@ -90,6 +96,8 @@ required:
   - clocks
   - power-domains
   - power-domain-names
+  - phys
+  - phy-names
   - amlogic,secure-monitor
   - amlogic,sysctrl
 
@@ -127,6 +135,8 @@ examples:
                             <&pwrc PWRC_T7_VI_CLK1_ID>,
                             <&pwrc PWRC_T7_VI_CLK2_ID>;
             power-domain-names = "vpu", "vi_clk1", "vi_clk2";
+            phys = <&hdmi_tx_phy>;
+            phy-names = "hdmi";
             amlogic,secure-monitor = <&sm>;
             amlogic,sysctrl = <&sysctrl>;
             #sound-dai-cells = <0>;

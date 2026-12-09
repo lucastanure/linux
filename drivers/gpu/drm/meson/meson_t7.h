@@ -16,6 +16,7 @@
 
 struct drm_edid;
 struct meson_sm_firmware;
+struct phy;
 struct regmap;
 
 #define T7_VPU_REG(x)			((x) << 2)
@@ -159,10 +160,6 @@ struct regmap;
 #define ANACTRL_HDMIPLL_CTRL4		(0x74 << 2)
 #define ANACTRL_HDMIPLL_CTRL5		(0x75 << 2)
 #define ANACTRL_HDMIPLL_CTRL6		(0x76 << 2)
-#define ANACTRL_HDMIPHY_CTRL0		(0x80 << 2)
-#define ANACTRL_HDMIPHY_CTRL1		(0x81 << 2)
-#define ANACTRL_HDMIPHY_CTRL3		(0x83 << 2)
-#define ANACTRL_HDMIPHY_CTRL5		(0x85 << 2)
 
 /* System controller, byte offsets */
 #define SYSCTRL_VPU_SECURE_REG0		(0x61 << 2)
@@ -296,6 +293,7 @@ struct meson_t7_drm {
 	void __iomem *clkctrl;
 	void __iomem *anactrl;
 	void __iomem *pwrctrl;
+	struct phy *phy;
 
 	/*
 	 * The HDMI TX registers are only reachable through the secure
@@ -384,8 +382,7 @@ void meson_t7_hdmi_set_clk(struct meson_t7_drm *t7,
 			   const struct drm_display_mode *mode);
 void meson_t7_hdmi_config(struct meson_t7_drm *t7,
 			  const struct drm_display_mode *mode, bool is_hdmi);
-void meson_t7_hdmi_phy_on(struct meson_t7_drm *t7,
-			  const struct drm_display_mode *mode);
+int meson_t7_hdmi_phy_on(struct meson_t7_drm *t7);
 void meson_t7_hdmi_disable(struct meson_t7_drm *t7);
 enum drm_mode_status meson_t7_hdmi_clock_valid(unsigned long long tmds_rate);
 const struct drm_edid *meson_t7_hdmi_read_edid(struct meson_t7_drm *t7,
